@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-navy: #08163A;
+  --color-navy-light: #0F2356;
+  --color-electric: #0057FF;
+  --color-electric-hover: #0046CC;
+  --color-electric-soft: #EFF6FF;
+  --color-amber: #F59E0B;
+  --color-amber-hover: #D97706;
+  --color-amber-soft: #FFFBEB;
+  --color-surface: #FFFFFF;
+  --color-surface-secondary: #F8FAFC;
+  --color-border-soft: #E2E8F0;
+  --color-slate-secondary: #475569;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --background: #FFFFFF;
+  --foreground: #08163A;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #FFFFFF;
+  color: #08163A;
+}
+
+body {
+  background-color: #FFFFFF;
+  color: #08163A;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+/* Custom subtle scrollbars for light theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F8FAFC;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
