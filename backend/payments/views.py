@@ -150,7 +150,7 @@ class CreateStripeSessionView(APIView):
         coupon_code = str(
             request.data.get("coupon_code") or request.data.get("couponCode") or ""
         ).strip().upper()
-        currency = str(request.data.get("currency", "EUR")).upper()
+        currency = "EUR"
         has_order_bump = bool(
             request.data.get("has_order_bump") or request.data.get("hasOrderBump")
         )
@@ -256,7 +256,7 @@ class CreatePayPalOrderView(APIView):
         coupon_code = str(
             request.data.get("coupon_code") or request.data.get("couponCode") or ""
         ).strip().upper()
-        currency = str(request.data.get("currency", "EUR")).upper()
+        currency = "EUR"
         has_order_bump = bool(
             request.data.get("has_order_bump") or request.data.get("hasOrderBump")
         )
@@ -629,7 +629,7 @@ class TeacherPayoutListCreateView(APIView):
         payout = PayoutRequest.objects.create(
             teacher=request.user,
             amount=amount,
-            currency=str(request.data.get("currency", "EUR")).upper(),
+            currency="EUR",
             payout_method=str(
                 request.data.get("payout_method")
                 or request.data.get("method")

@@ -404,8 +404,8 @@ export default function CheckoutPage() {
               </h1>
               <p className="text-sm text-slate-secondary mt-1">
                 {lang === "FR"
-                  ? "Paiement international sécurisé opéré par Stripe et PayPal (EUR, USD, GBP)."
-                  : "Secure international checkout powered by Stripe and PayPal (EUR, USD, GBP)."}
+                  ? "Paiement sécurisé en Euro (€) opéré par Stripe et PayPal."
+                  : "Secure Euro (€) checkout powered by Stripe and PayPal."}
               </p>
             </div>
 
@@ -776,8 +776,8 @@ export default function CheckoutPage() {
                       </p>
                       <p className="text-xs text-slate-secondary leading-relaxed">
                         {lang === "FR"
-                          ? "Confirmez votre paiement en EUR, USD ou GBP via PayPal avec Protection des Achats incluse."
-                          : "Confirm your payment in EUR, USD, or GBP via PayPal with Buyer Protection."}
+                          ? "Confirmez votre paiement en Euro (€) via PayPal avec Protection des Achats incluse."
+                          : "Confirm your payment in Euro (€) via PayPal with Buyer Protection."}
                       </p>
                     </div>
 

@@ -342,12 +342,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRoleState(me.role);
           const prefLang = (me as User & { preferredLanguage?: UILanguage })
             .preferredLanguage;
-          const prefCurr = (me as User & { preferredCurrency?: Currency })
-            .preferredCurrency;
           if (prefLang === "FR" || prefLang === "EN") setLangState(prefLang);
-          if (prefCurr === "EUR" || prefCurr === "USD" || prefCurr === "GBP") {
-            setCurrencyState(prefCurr);
-          }
+          setCurrencyState("EUR");
           await syncRoleData(me);
         } catch {
           setCurrentUser(null);
@@ -375,13 +371,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const setCurrency = (nextCurrency: Currency) => {
-    setCurrencyState(nextCurrency);
-    if (currentUser) {
-      void apiService
-        .updateMe({ preferred_currency: nextCurrency })
-        .catch(() => {});
-    }
+  const setCurrency = (_nextCurrency: Currency) => {
+    setCurrencyState("EUR");
   };
 
   const setRole = (nextRole: UserRole) => {

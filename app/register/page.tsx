@@ -87,7 +87,7 @@ function RegisterFormContent() {
   const [country, setCountry] = useState("France");
   const [city, setCity] = useState("");
   const [preferredLanguage, setPreferredLanguage] = useState<UILanguage>("FR");
-  const [preferredCurrency, setPreferredCurrency] = useState<Currency>("EUR");
+  const preferredCurrency: Currency = "EUR";
 
   // Role-specific
   const [learningGoal, setLearningGoal] = useState(LEARNING_GOALS_FR[0]);
@@ -688,19 +688,11 @@ function RegisterFormContent() {
             </div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-navy mb-1.5">
-                {lang === "FR" ? "Devise d'affichage" : "Preferred Currency"}
+                {lang === "FR" ? "Devise de paiement" : "Payment Currency"}
               </label>
-              <select
-                value={preferredCurrency}
-                onChange={(e) =>
-                  setPreferredCurrency(e.target.value as Currency)
-                }
-                className="w-full rounded-xl border border-border-soft px-3.5 py-2.5 text-sm text-navy bg-white focus:border-electric focus:outline-none"
-              >
-                <option value="EUR">Euro (EUR €)</option>
-                <option value="USD">US Dollar (USD $)</option>
-                <option value="GBP">British Pound (GBP £)</option>
-              </select>
+              <div className="w-full rounded-xl border border-border-soft px-3.5 py-2.5 text-sm font-semibold text-navy bg-surface-secondary">
+                Euro (EUR €)
+              </div>
             </div>
           </div>
 

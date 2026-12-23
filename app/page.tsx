@@ -241,7 +241,7 @@ export default function HomePage() {
                       </div>
                       <div>
                         <p className="text-xs font-bold text-navy">
-                          EUR € & USD $
+                          {lang === "FR" ? "Paiement en EUR €" : "Payments in EUR €"}
                         </p>
                         <p className="text-[11px] text-slate-secondary">
                           Stripe, Apple Pay, PayPal
@@ -460,9 +460,9 @@ export default function HomePage() {
                     titleFr: "Inscription instantanée & sécurisée",
                     titleEn: "Instant international checkout",
                     descFr:
-                      "Réglez en EUR ou USD par Carte, Apple Pay, Google Pay (Stripe) ou PayPal avec accès immédiat à votre espace d'apprentissage.",
+                      "Réglez en Euro (€) par Carte, Apple Pay, Google Pay (Stripe) ou PayPal avec accès immédiat à votre espace d'apprentissage.",
                     descEn:
-                      "Pay seamlessly in EUR or USD via Stripe, Apple Pay, Google Pay, or PayPal and unlock immediate access.",
+                      "Pay seamlessly in Euro (€) via Stripe, Apple Pay, Google Pay, or PayPal and unlock immediate access.",
                   },
                   {
                     step: "03",
@@ -524,7 +524,7 @@ export default function HomePage() {
                     step: "03",
                     icon: TrendingUp,
                     titleFr: "Rayonnez à l'international",
-                    titleEn: "Earn globally in EUR & USD",
+                    titleEn: "Earn globally in EUR (€)",
                     descFr:
                       "Touchez des élèves dans plus de 60 pays et suivez vos inscriptions et revenus internationaux en temps réel.",
                     descEn:

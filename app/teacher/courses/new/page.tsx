@@ -625,8 +625,8 @@ Rédigez ici le cours écrit complet accompagnant votre vidéo, votre support PD
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold uppercase tracking-wider text-navy">
                     {lang === "FR"
-                      ? "Tarification internationale (EUR / USD / GBP auto)"
-                      : "International Pricing (EUR / USD / GBP auto)"}
+                      ? "Tarification du cours (Euro €)"
+                      : "Course Pricing (Euro €)"}
                   </label>
                   <label className="inline-flex items-center gap-2 text-xs font-semibold text-navy cursor-pointer">
                     <input
@@ -644,31 +644,20 @@ Rédigez ici le cours écrit complet accompagnant votre vidéo, votre support PD
                 </div>
 
                 {!isFree && (
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs text-slate-secondary mb-1">
-                        EUR (€) — GBP (£) calculé auto
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={priceEur}
-                        onChange={(e) => setPriceEur(e.target.value)}
-                        className="w-full rounded-xl border border-border-soft px-3.5 py-2.5 text-sm font-bold text-navy focus:border-electric focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-secondary mb-1">
-                        USD ($)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={priceUsd}
-                        onChange={(e) => setPriceUsd(e.target.value)}
-                        className="w-full rounded-xl border border-border-soft px-3.5 py-2.5 text-sm font-bold text-navy focus:border-electric focus:outline-none"
-                      />
-                    </div>
+                  <div className="max-w-xs">
+                    <label className="block text-xs text-slate-secondary mb-1">
+                      {lang === "FR" ? "Prix en Euro (EUR €)" : "Price in Euro (EUR €)"}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={priceEur}
+                      onChange={(e) => {
+                        setPriceEur(e.target.value);
+                        setPriceUsd(e.target.value);
+                      }}
+                      className="w-full rounded-xl border border-border-soft px-3.5 py-2.5 text-sm font-bold text-navy focus:border-electric focus:outline-none"
+                    />
                   </div>
                 )}
               </div>
