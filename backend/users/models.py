@@ -62,6 +62,10 @@ class User(AbstractUser):
     specialty = models.CharField(max_length=200, blank=True, default="")
     specialties = models.JSONField(default=list, blank=True)
     country = models.CharField(max_length=100, blank=True, default="France")
+    city = models.CharField(max_length=120, blank=True, default="")
+    phone_number = models.CharField(max_length=40, blank=True, default="")
+    learning_goal = models.CharField(max_length=160, blank=True, default="")
+    years_experience = models.PositiveSmallIntegerField(default=0)
     timezone = models.CharField(
         max_length=80, blank=True, default="Europe/Paris (UTC+1)"
     )
@@ -69,6 +73,10 @@ class User(AbstractUser):
         max_digits=8, decimal_places=2, default=80.00
     )
     portfolio_url = models.URLField(blank=True, default="")
+    google_id = models.CharField(max_length=128, blank=True, default="", db_index=True)
+    avatar_url = models.URLField(max_length=500, blank=True, default="")
+    is_email_verified = models.BooleanField(default=True)
+    profile_completed = models.BooleanField(default=True)
     is_verified_teacher = models.BooleanField(default=False)
     teacher_status = models.CharField(
         max_length=16,
@@ -115,4 +123,23 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return f"{self.full_name} ({self.email} - {self.role})"
+
+
+class EmailVerificationCode(models.Model):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="verification_codes"
+    )
+    code = models.CharField(max_length=6)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    is_used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Code de vérification e-mail"
+        verbose_name_plural = "Codes de vérification e-mail"
+
+    def __str__(self) -> str:
+        return f"OTP {self.code} pour {self.user.email} (used={self.is_used})"
 

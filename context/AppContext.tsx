@@ -59,15 +59,48 @@ interface AppContextValue {
   loginWithBackend: (
     email: string,
     password: string
+  ) => Promise<{
+    ok: boolean;
+    role?: AccountRole;
+    error?: string;
+    requiresVerification?: boolean;
+  }>;
+  loginWithGoogleBackend: (
+    credential: string,
+    role?: "student" | "teacher"
+  ) => Promise<{
+    ok: boolean;
+    role?: AccountRole;
+    needsProfileCompletion?: boolean;
+    error?: string;
+  }>;
+  verifyEmailOtpBackend: (
+    email: string,
+    code: string
   ) => Promise<{ ok: boolean; role?: AccountRole; error?: string }>;
   registerWithBackend: (payload: {
-    name: string;
+    firstName: string;
+    lastName: string;
     email: string;
     password: string;
     role: "student" | "teacher";
     country: string;
+    city: string;
+    phoneNumber: string;
+    preferredLanguage: "FR" | "EN";
+    preferredCurrency: "EUR" | "USD" | "GBP";
+    learningGoal?: string;
     specialty?: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+    yearsExperience?: number;
+    portfolioUrl?: string;
+    bio?: string;
+  }) => Promise<{
+    ok: boolean;
+    requiresVerification?: boolean;
+    email?: string;
+    devOtpPreview?: string;
+    error?: string;
+  }>;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
   updateUserProfile: (
@@ -366,28 +399,84 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await syncRoleData(auth.user);
       return { ok: true, role: auth.user.role };
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Échec de connexion.";
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Échec de connexion.",
+        error: message,
+        requiresVerification: message.toLowerCase().includes("vérifiée"),
+      };
+    }
+  };
+
+  const loginWithGoogleBackend = async (
+    credential: string,
+    requestedRole: "student" | "teacher" = "student"
+  ) => {
+    try {
+      const auth = await apiService.loginWithGoogle(credential, requestedRole);
+      setCurrentUser(auth.user);
+      setRoleState(auth.user.role);
+      setBackendConnected(true);
+      await syncRoleData(auth.user);
+      return {
+        ok: true,
+        role: auth.user.role,
+        needsProfileCompletion: auth.needsProfileCompletion,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Échec de connexion avec Google.",
+      };
+    }
+  };
+
+  const verifyEmailOtpBackend = async (email: string, code: string) => {
+    try {
+      const auth = await apiService.verifyEmailOtp(email, code);
+      setCurrentUser(auth.user);
+      setRoleState(auth.user.role);
+      setBackendConnected(true);
+      await syncRoleData(auth.user);
+      return { ok: true, role: auth.user.role };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Code de vérification invalide.",
       };
     }
   };
 
   const registerWithBackend = async (payload: {
-    name: string;
+    firstName: string;
+    lastName: string;
     email: string;
     password: string;
     role: "student" | "teacher";
     country: string;
+    city: string;
+    phoneNumber: string;
+    preferredLanguage: "FR" | "EN";
+    preferredCurrency: "EUR" | "USD" | "GBP";
+    learningGoal?: string;
     specialty?: string;
+    yearsExperience?: number;
+    portfolioUrl?: string;
+    bio?: string;
   }) => {
     try {
-      const auth = await apiService.registerWithJwt(payload);
-      setCurrentUser(auth.user);
-      setRoleState(auth.user.role);
-      setBackendConnected(true);
-      await syncRoleData(auth.user);
-      return { ok: true };
+      const res = await apiService.registerWithJwt(payload);
+      return {
+        ok: true,
+        requiresVerification: res.requiresVerification,
+        email: res.email,
+        devOtpPreview: res.devOtpPreview,
+      };
     } catch (err) {
       return {
         ok: false,
@@ -984,6 +1073,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         usersByRole,
         currentUser,
         loginWithBackend,
+        loginWithGoogleBackend,
+        verifyEmailOtpBackend,
         registerWithBackend,
         logout,
         refreshData,

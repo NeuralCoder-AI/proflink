@@ -1,7 +1,12 @@
+import secrets
+from datetime import timedelta
+
+import requests
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import generics, parsers, permissions, status
@@ -11,18 +16,46 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from notifications.models import Notification
-from .models import User
+from .models import EmailVerificationCode, User
 from .permissions import IsAdmin
 from .serializers import (
     ChangePasswordSerializer,
+    GoogleAuthSerializer,
     LoginSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
+    ResendEmailOtpSerializer,
     UserPublicSerializer,
+    VerifyEmailOtpSerializer,
 )
 from .throttles import AuthBurstThrottle
+
+
+def _issue_and_send_otp(user: User) -> EmailVerificationCode:
+    """Invalide les anciens codes, génère un code OTP 6 chiffres (15 min) et l'envoie par e-mail."""
+    EmailVerificationCode.objects.filter(user=user, is_used=False).update(is_used=True)
+    code = f"{secrets.randbelow(1000000):06d}"
+    otp = EmailVerificationCode.objects.create(
+        user=user,
+        code=code,
+        expires_at=timezone.now() + timedelta(minutes=15),
+    )
+    send_mail(
+        subject=f"Proflink — Votre code de vérification : {code}",
+        message=(
+            f"Bonjour {user.full_name},\n\n"
+            f"Merci de rejoindre Proflink ! Voici votre code de vérification à 6 chiffres :\n\n"
+            f"    {code}\n\n"
+            f"Ce code est valable pendant 15 minutes.\n"
+            f"Si vous n'êtes pas à l'origine de cette inscription, vous pouvez ignorer cet e-mail."
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=True,
+    )
+    return otp
 
 
 class RegisterView(APIView):
@@ -34,12 +67,88 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
+        otp = _issue_and_send_otp(user)
+
+        payload = {
+            "requiresVerification": True,
+            "email": user.email,
+            "detail": (
+                f"Un code de vérification à 6 chiffres vient d'être envoyé à {user.email}."
+            ),
+        }
+        # En mode DEBUG local uniquement (backend console), facilite les tests rapides
+        if settings.DEBUG:
+            payload["devOtpPreview"] = otp.code
+
+        return Response(payload, status=status.HTTP_201_CREATED)
+
+
+class VerifyEmailOtpView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthBurstThrottle]
+
+    def post(self, request):
+        serializer = VerifyEmailOtpSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+        code = serializer.validated_data["code"].strip()
+
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {"detail": "Aucun compte trouvé pour cette adresse e-mail."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        otp = (
+            EmailVerificationCode.objects.filter(user=user, is_used=False)
+            .order_by("-created_at")
+            .first()
+        )
+        if not otp:
+            return Response(
+                {"detail": "Aucun code actif. Veuillez demander un nouveau code."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if otp.expires_at < timezone.now():
+            otp.is_used = True
+            otp.save(update_fields=["is_used"])
+            return Response(
+                {"detail": "Ce code a expiré. Cliquez sur « Renvoyer le code »."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if otp.attempts >= 5:
+            otp.is_used = True
+            otp.save(update_fields=["is_used"])
+            return Response(
+                {"detail": "Trop de tentatives incorrectes. Demandez un nouveau code."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        if otp.code != code:
+            otp.attempts += 1
+            otp.save(update_fields=["attempts"])
+            remaining = max(0, 5 - otp.attempts)
+            return Response(
+                {
+                    "detail": f"Code incorrect. Il vous reste {remaining} tentative(s)."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        otp.is_used = True
+        otp.save(update_fields=["is_used"])
+        user.is_email_verified = True
+        user.save(update_fields=["is_email_verified"])
+
         if user.role == User.Role.TEACHER:
             for admin_user in User.objects.filter(role=User.Role.ADMIN):
                 Notification.objects.create(
                     user=admin_user,
-                    title="Nouvelle candidature professeur",
-                    title_en="New teacher application",
+                    title="Nouvelle candidature professeur vérifiée",
+                    title_en="New verified teacher application",
                     message=f"{user.full_name} ({user.country}) demande la validation de son profil professeur.",
                     message_en=f"{user.full_name} ({user.country}) requested teacher approval.",
                     type=Notification.Type.MODERATION,
@@ -53,7 +162,129 @@ class RegisterView(APIView):
                 "refresh": str(refresh),
                 "user": UserPublicSerializer(user, context={"request": request}).data,
             },
-            status=status.HTTP_201_CREATED,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ResendEmailOtpView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthBurstThrottle]
+
+    def post(self, request):
+        serializer = ResendEmailOtpSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {"detail": "Aucun compte associé à cette adresse e-mail."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if user.is_email_verified:
+            return Response(
+                {"detail": "Cette adresse e-mail est déjà vérifiée. Connectez-vous."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        otp = _issue_and_send_otp(user)
+        payload = {
+            "detail": f"Un nouveau code à 6 chiffres a été envoyé à {user.email}."
+        }
+        if settings.DEBUG:
+            payload["devOtpPreview"] = otp.code
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class GoogleAuthView(APIView):
+    """Authentification / Inscription rapide via Google Identity Services (ID Token)."""
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthBurstThrottle]
+
+    def post(self, request):
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        id_token = serializer.validated_data["credential"]
+        requested_role = serializer.validated_data.get("role", "STUDENT").upper()
+
+        try:
+            verify_res = requests.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": id_token},
+                timeout=10,
+            )
+        except Exception:
+            return Response(
+                {"detail": "Impossible de contacter Google pour vérifier le jeton."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        if verify_res.status_code != 200:
+            return Response(
+                {"detail": "Jeton Google invalide ou expiré."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        info = verify_res.json()
+        expected_client_id = getattr(settings, "GOOGLE_CLIENT_ID", "").strip()
+        if expected_client_id and info.get("aud") != expected_client_id:
+            return Response(
+                {"detail": "Jeton Google non destiné à cette application."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        email = str(info.get("email", "")).strip().lower()
+        if not email or str(info.get("email_verified", "")).lower() != "true":
+            return Response(
+                {"detail": "Votre compte Google doit posséder une adresse e-mail vérifiée."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        google_sub = str(info.get("sub", ""))
+        given_name = str(info.get("given_name") or info.get("name") or "Utilisateur").strip()
+        family_name = str(info.get("family_name") or "").strip()
+        picture = str(info.get("picture") or "")
+
+        user = User.objects.filter(email__iexact=email).first()
+        is_new_user = False
+
+        if not user:
+            is_new_user = True
+            user = User.objects.create_user(
+                email=email,
+                password=secrets.token_urlsafe(32),
+                first_name=given_name,
+                last_name=family_name,
+                role=requested_role,
+                google_id=google_sub,
+                avatar_url=picture,
+                is_email_verified=True,
+                profile_completed=False,
+                teacher_status=User.TeacherStatus.PENDING,
+            )
+        else:
+            changed = []
+            if not user.google_id and google_sub:
+                user.google_id = google_sub
+                changed.append("google_id")
+            if not user.avatar_url and picture:
+                user.avatar_url = picture
+                changed.append("avatar_url")
+            if not user.is_email_verified:
+                user.is_email_verified = True
+                changed.append("is_email_verified")
+            if changed:
+                user.save(update_fields=changed)
+
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "user": UserPublicSerializer(user, context={"request": request}).data,
+                "isNewUser": is_new_user,
+                "needsProfileCompletion": not user.profile_completed,
+            },
+            status=status.HTTP_200_OK,
         )
 
 
@@ -113,7 +344,6 @@ class PasswordResetRequestView(APIView):
         email = serializer.validated_data["email"].strip().lower()
         user = User.objects.filter(email__iexact=email, is_active=True).first()
 
-        # Toujours répondre 200 pour éviter l'énumération d'emails
         if user:
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)

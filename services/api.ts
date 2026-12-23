@@ -272,6 +272,18 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface RegisterOtpResponse {
+  requiresVerification: boolean;
+  email: string;
+  detail: string;
+  devOtpPreview?: string;
+}
+
+export interface GoogleAuthResponse extends AuthResponse {
+  isNewUser: boolean;
+  needsProfileCompletion: boolean;
+}
+
 export interface PaginatedCoursesResponse {
   count: number;
   page: number;
@@ -293,24 +305,74 @@ export const apiService = {
   },
 
   async registerWithJwt(payload: {
-    name: string;
+    firstName: string;
+    lastName: string;
     email: string;
     password: string;
     role: "student" | "teacher";
     country: string;
+    city: string;
+    phoneNumber: string;
+    preferredLanguage: "FR" | "EN";
+    preferredCurrency: "EUR" | "USD" | "GBP";
+    learningGoal?: string;
     specialty?: string;
-  }): Promise<AuthResponse> {
-    const data = await apiRequest<AuthResponse>("/auth/register/", {
+    yearsExperience?: number;
+    portfolioUrl?: string;
+    bio?: string;
+  }): Promise<RegisterOtpResponse> {
+    return apiRequest<RegisterOtpResponse>("/auth/register/", {
       method: "POST",
       skipAuth: true,
       body: JSON.stringify({
-        name: payload.name,
+        first_name: payload.firstName,
+        last_name: payload.lastName,
         email: payload.email,
         password: payload.password,
         role: payload.role.toUpperCase(),
         country: payload.country,
+        city: payload.city,
+        phone_number: payload.phoneNumber,
+        preferred_language: payload.preferredLanguage,
+        preferred_currency: payload.preferredCurrency,
+        learning_goal: payload.learningGoal || "",
         specialty: payload.specialty || "",
+        years_experience: payload.yearsExperience || 0,
+        portfolio_url: payload.portfolioUrl || "",
+        bio: payload.bio || "",
       }),
+    });
+  },
+
+  async verifyEmailOtp(email: string, code: string): Promise<AuthResponse> {
+    const data = await apiRequest<AuthResponse>("/auth/verify-email/", {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ email, code }),
+    });
+    setAuthTokens(data.access, data.refresh);
+    return data;
+  },
+
+  async resendEmailOtp(email: string) {
+    return apiRequest<{ detail: string; devOtpPreview?: string }>(
+      "/auth/resend-otp/",
+      {
+        method: "POST",
+        skipAuth: true,
+        body: JSON.stringify({ email }),
+      }
+    );
+  },
+
+  async loginWithGoogle(
+    credential: string,
+    role: "student" | "teacher" = "student"
+  ): Promise<GoogleAuthResponse> {
+    const data = await apiRequest<GoogleAuthResponse>("/auth/google/", {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ credential, role: role.toUpperCase() }),
     });
     setAuthTokens(data.access, data.refresh);
     return data;

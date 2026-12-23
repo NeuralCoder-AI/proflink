@@ -12,7 +12,7 @@ from rest_framework.test import APITestCase
 from courses.models import Category, Chapter, Course, Lesson
 from enrollments.models import Enrollment
 from payments.models import Coupon, Transaction
-from users.models import User
+from users.models import EmailVerificationCode, User
 
 
 class ProflinkProductionSuiteTests(APITestCase):
@@ -291,3 +291,55 @@ class ProflinkProductionSuiteTests(APITestCase):
         self.assertFalse(
             Enrollment.objects.filter(student=self.student, course=course).exists()
         )
+
+    def test_manual_registration_requires_6_digit_otp_verification(self):
+        reg_res = self.client.post(
+            "/api/auth/register/",
+            {
+                "first_name": "Aissata",
+                "last_name": "Traore",
+                "email": "aissata@example.com",
+                "password": "StrongPassword123!",
+                "role": "STUDENT",
+                "country": "Sénégal",
+                "city": "Dakar",
+                "phone_number": "+221 77 123 45 67",
+                "learning_goal": "Devenir Développeur Full-Stack",
+                "preferred_language": "FR",
+                "preferred_currency": "EUR",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(reg_res.data["requiresVerification"])
+
+        # Login before OTP verification MUST fail
+        login_before = self.client.post(
+            "/api/auth/login/",
+            {"email": "aissata@example.com", "password": "StrongPassword123!"},
+            format="json",
+        )
+        self.assertEqual(login_before.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Wrong OTP fails
+        otp_obj = EmailVerificationCode.objects.get(user__email="aissata@example.com", is_used=False)
+        self.assertEqual(len(otp_obj.code), 6)
+        bad_otp = "000000" if otp_obj.code != "000000" else "999999"
+        wrong_res = self.client.post(
+            "/api/auth/verify-email/",
+            {"email": "aissata@example.com", "code": bad_otp},
+            format="json",
+        )
+        self.assertEqual(wrong_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Correct 6-digit OTP verifies email and returns JWT
+        ok_res = self.client.post(
+            "/api/auth/verify-email/",
+            {"email": "aissata@example.com", "code": otp_obj.code},
+            format="json",
+        )
+        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
+        self.assertIn("access", ok_res.data)
+        self.assertEqual(ok_res.data["user"]["city"], "Dakar")
+        self.assertEqual(ok_res.data["user"]["phoneNumber"], "+221 77 123 45 67")
+        self.assertTrue(ok_res.data["user"]["isEmailVerified"])

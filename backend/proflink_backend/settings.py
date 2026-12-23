@@ -152,6 +152,9 @@ BUNNY_LIBRARY_ID = os.getenv("BUNNY_LIBRARY_ID", "")
 BUNNY_API_KEY = os.getenv("BUNNY_API_KEY", "")
 BUNNY_TOKEN_SECURITY_KEY = os.getenv("BUNNY_TOKEN_SECURITY_KEY", "")
 
+# Google OAuth 2.0 (Google Identity Services)
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 

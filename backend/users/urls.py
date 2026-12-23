@@ -5,6 +5,7 @@ from .views import (
     AdminModerateTeacherView,
     AdminTeacherListView,
     ChangePasswordView,
+    GoogleAuthView,
     LoginView,
     LogoutView,
     MeView,
@@ -13,10 +14,15 @@ from .views import (
     PublicTeacherListView,
     PublicTeacherProfileView,
     RegisterView,
+    ResendEmailOtpView,
+    VerifyEmailOtpView,
 )
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
+    path("auth/verify-email/", VerifyEmailOtpView.as_view(), name="auth-verify-email"),
+    path("auth/resend-otp/", ResendEmailOtpView.as_view(), name="auth-resend-otp"),
+    path("auth/google/", GoogleAuthView.as_view(), name="auth-google"),
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="auth-refresh"),

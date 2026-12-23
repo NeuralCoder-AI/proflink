@@ -26,6 +26,12 @@ export interface User {
   title?: string;
   bio?: string;
   country: string;
+  city?: string;
+  phoneNumber?: string;
+  learningGoal?: string;
+  yearsExperience?: number;
+  isEmailVerified?: boolean;
+  profileCompleted?: boolean;
   timezone: string;
   rating?: number;
   studentsCount?: number;

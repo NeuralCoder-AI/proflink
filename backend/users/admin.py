@@ -1,7 +1,14 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import User
+from .models import EmailVerificationCode, User
+
+
+@admin.register(EmailVerificationCode)
+class EmailVerificationCodeAdmin(admin.ModelAdmin):
+    list_display = ("user", "code", "is_used", "attempts", "expires_at", "created_at")
+    list_filter = ("is_used",)
+    search_fields = ("user__email", "code")
 
 
 @admin.register(User)
