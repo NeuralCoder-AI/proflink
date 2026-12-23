@@ -40,6 +40,7 @@ import { Course, Transaction } from "@/types";
 function StudentDashboardContent() {
   const {
     isHydrated,
+    currentUser,
     usersByRole,
     courses,
     enrollments,
@@ -78,7 +79,7 @@ function StudentDashboardContent() {
     }
   }, [searchParams]);
 
-  const studentUser = usersByRole.student;
+  const studentUser = currentUser || usersByRole.student;
   const levelInfo = getStudentLevelInfo(studentXp, lang);
 
   const enrolledCourses = enrollments
@@ -342,7 +343,77 @@ function StudentDashboardContent() {
         {/* TAB 1: MES COURS + LIVES & COACHING 1-TO-1 */}
         {activeTab === "courses" && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
-            <div className="xl:col-span-7 space-y-4">
+            <div className="xl:col-span-7 space-y-5">
+              {enrolledCourses.length === 0 && (
+                <div className="space-y-6">
+                  <div className="rounded-2xl border border-border-soft bg-white p-8 text-center shadow-2xs space-y-4">
+                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-electric-soft text-electric">
+                      <BookOpen className="h-7 w-7" />
+                    </div>
+                    <div className="space-y-1.5 max-w-md mx-auto">
+                      <h3 className="text-lg font-extrabold text-navy">
+                        {lang === "FR"
+                          ? "Commencez votre première formation"
+                          : "Start your first course"}
+                      </h3>
+                      <p className="text-sm text-slate-secondary leading-relaxed">
+                        {lang === "FR"
+                          ? "Vous n'êtes encore inscrit à aucun cours. Explorez notre catalogue international pour débloquer vos vidéos HD, supports PDF et sessions Live."
+                          : "You haven't enrolled in any course yet. Browse our international catalog to unlock HD videos, PDF guides, and Live workshops."}
+                      </p>
+                    </div>
+                    <div className="pt-1 flex flex-wrap items-center justify-center gap-3">
+                      <Link
+                        href="/courses"
+                        className="inline-flex items-center gap-2 rounded-xl bg-electric px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-electric-hover transition"
+                      >
+                        <span>
+                          {lang === "FR"
+                            ? "Explorer le catalogue"
+                            : "Browse catalog"}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                      <Link
+                        href="/courses?price=free"
+                        className="inline-flex items-center gap-2 rounded-xl border border-border-soft bg-surface-secondary px-5 py-2.5 text-sm font-bold text-navy hover:border-electric hover:text-electric transition"
+                      >
+                        <Sparkles className="h-4 w-4 text-amber" />
+                        <span>
+                          {lang === "FR" ? "Voir les cours gratuits" : "Free courses"}
+                        </span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {courses.filter((c) => c.status === "published").length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-extrabold uppercase tracking-wider text-navy">
+                          {lang === "FR"
+                            ? "Recommandés pour démarrer"
+                            : "Recommended to get started"}
+                        </h4>
+                        <Link
+                          href="/courses"
+                          className="text-xs font-bold text-electric hover:underline"
+                        >
+                          {lang === "FR" ? "Tout voir" : "View all"}
+                        </Link>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {courses
+                          .filter((c) => c.status === "published")
+                          .slice(0, 2)
+                          .map((course) => (
+                            <CourseCard key={course.id} course={course} />
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {enrolledCourses.map(({ course, progress }) => (
                 <div
                   key={course.id}

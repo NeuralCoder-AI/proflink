@@ -96,6 +96,7 @@ export interface Lesson {
   duration: string;
   type: LessonType;
   videoUrl?: string;
+  bunnyVideoId?: string;
   isFreePreview: boolean;
   attachments: PdfAttachment[];
   liveSessionId?: string;

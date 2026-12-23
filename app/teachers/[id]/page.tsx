@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useState, useEffect, FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -22,13 +22,13 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { CourseCard } from "@/components/courses/CourseCard";
 import { useApp } from "@/context/AppContext";
-import { getAllKnownInstructors } from "@/lib/mock-data";
+import { apiService } from "@/services/api";
 import { formatFromEur } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
   downloadIcsFile,
 } from "@/lib/calendar-invoice";
-import { CoachingBooking } from "@/types";
+import { CoachingBooking, User } from "@/types";
 
 const AVAILABLE_SLOTS = [
   {
@@ -50,11 +50,21 @@ const AVAILABLE_SLOTS = [
 
 export default function PublicTeacherProfilePage() {
   const params = useParams<{ id: string }>();
-  const { courses, usersByRole, bookCoachingSession, currency, lang } =
-    useApp();
+  const { courses, teachers, bookCoachingSession, currency, lang } = useApp();
+  const [fetchedInstructor, setFetchedInstructor] = useState<User | null>(null);
 
-  const allInstructors = getAllKnownInstructors(courses, usersByRole.teacher);
-  const instructor = allInstructors.find((inst) => inst.id === params.id);
+  useEffect(() => {
+    if (!params.id) return;
+    apiService
+      .getPublicTeacher(params.id)
+      .then((res) => setFetchedInstructor(res.teacher))
+      .catch(() => {});
+  }, [params.id]);
+
+  const instructor =
+    fetchedInstructor ||
+    teachers.find((t) => t.id === params.id) ||
+    courses.find((c) => c.instructor.id === params.id)?.instructor;
 
   const [duration, setDuration] = useState<30 | 60>(30);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(0);

@@ -1,35 +1,18 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import {
-  DEMO_USERS,
-  INITIAL_COACHING_BOOKINGS,
-  INITIAL_COUPONS,
-  INITIAL_COURSES,
-  INITIAL_ENROLLMENTS,
-  INITIAL_LEARNING_PATHS,
-  INITIAL_LESSON_NOTES,
-  INITIAL_LIGHTNING_LESSONS,
-  INITIAL_LIVE_SESSIONS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PAYOUTS,
-  INITIAL_PENDING_TEACHERS,
-  INITIAL_TRANSACTIONS,
-  INITIAL_WISHLIST_SLUGS,
-} from "@/lib/mock-data";
-import { apiService } from "@/services/api";
+import { apiService, getAccessToken } from "@/services/api";
 import {
   AccountRole,
   AppNotification,
+  CategoryInfo,
   CoachingBooking,
   Coupon,
   Course,
-  CourseReview,
   CourseStatus,
   Currency,
   Enrollment,
   LearningPath,
-  Lesson,
   LessonNote,
   LightningLesson,
   LiveSession,
@@ -48,43 +31,55 @@ export interface ToastMessage {
   type: "success" | "error" | "info" | "warning";
 }
 
-const STORAGE_KEY = "proflink_platform_state_v3";
-
-interface PersistedState {
-  role: UserRole;
-  lang: UILanguage;
-  currency: Currency;
-  usersByRole: Record<AccountRole, User>;
-  courses: Course[];
-  enrollments: Enrollment[];
-  wishlistSlugs: string[];
-  lessonNotes: LessonNote[];
-  quizScores: Record<string, number>;
-  studentXp: number;
-  streakDays: number;
-  weeklyGoalLessons: number;
-  registeredLightningIds: string[];
-  lightningLessons: LightningLesson[];
-  coachingBookings: CoachingBooking[];
-  payouts: PayoutRequest[];
-  notifications: AppNotification[];
-  liveSessions: LiveSession[];
-  pendingTeachers: User[];
-  transactions: Transaction[];
-  coupons: Coupon[];
+export interface MonthlyRevenuePoint {
+  month: string;
+  grossEur: number;
+  netEur: number;
 }
+
+const EMPTY_USER: User = {
+  id: "",
+  name: "",
+  email: "",
+  role: "student",
+  avatar: "",
+  initials: "PL",
+  country: "France",
+  timezone: "Europe/Paris (UTC+1)",
+  joinedAt: "",
+};
 
 interface AppContextValue {
   isHydrated: boolean;
+  backendConnected: boolean;
   role: UserRole;
   setRole: (role: UserRole) => void;
   usersByRole: Record<AccountRole, User>;
   currentUser: User | null;
-  updateUserProfile: (targetRole: AccountRole, patch: Partial<User>) => void;
+  loginWithBackend: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; role?: AccountRole; error?: string }>;
+  registerWithBackend: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: "student" | "teacher";
+    country: string;
+    specialty?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
+  refreshData: () => Promise<void>;
+  updateUserProfile: (
+    targetRole: AccountRole,
+    patch: Partial<User> | FormData
+  ) => Promise<void>;
   lang: UILanguage;
   setLang: (lang: UILanguage) => void;
   currency: Currency;
   setCurrency: (currency: Currency) => void;
+  categories: CategoryInfo[];
+  teachers: User[];
   courses: Course[];
   learningPaths: LearningPath[];
   lightningLessons: LightningLesson[];
@@ -98,6 +93,7 @@ interface AppContextValue {
   streakDays: number;
   weeklyGoalLessons: number;
   setWeeklyGoalLessons: (goal: number) => void;
+  monthlyRevenueSeries: MonthlyRevenuePoint[];
   payouts: PayoutRequest[];
   notifications: AppNotification[];
   liveSessions: LiveSession[];
@@ -159,8 +155,11 @@ interface AppContextValue {
     companyName?: string;
     vatNumber?: string;
     hasOrderBump?: boolean;
-  }) => Transaction;
-  createOrUpdateCourse: (course: Course) => void;
+  }) => Promise<Transaction | null>;
+  createOrUpdateCourse: (
+    course: Course,
+    options?: { thumbnailFile?: File | null; pdfFilesByLessonId?: Record<string, File> }
+  ) => Promise<Course | null>;
   deleteCourse: (courseId: string) => void;
   moderateTeacher: (
     teacherId: string,
@@ -188,185 +187,34 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
+  const [backendConnected, setBackendConnected] = useState(false);
   const [role, setRoleState] = useState<UserRole>("visitor");
-  const [lang, setLang] = useState<UILanguage>("FR");
-  const [currency, setCurrency] = useState<Currency>("EUR");
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [lang, setLangState] = useState<UILanguage>("FR");
+  const [currency, setCurrencyState] = useState<Currency>("EUR");
 
-  const [usersByRole, setUsersByRole] =
-    useState<Record<AccountRole, User>>(DEMO_USERS);
-  const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
-  const [enrollments, setEnrollments] =
-    useState<Enrollment[]>(INITIAL_ENROLLMENTS);
-  const [wishlistSlugs, setWishlistSlugs] = useState<string[]>(
-    INITIAL_WISHLIST_SLUGS
-  );
-  const [lessonNotes, setLessonNotes] =
-    useState<LessonNote[]>(INITIAL_LESSON_NOTES);
+  const [categories, setCategories] = useState<CategoryInfo[]>([]);
+  const [teachers, setTeachers] = useState<User[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [wishlistSlugs, setWishlistSlugs] = useState<string[]>([]);
+  const [lessonNotes, setLessonNotes] = useState<LessonNote[]>([]);
   const [quizScores, setQuizScores] = useState<Record<string, number>>({});
-  const [studentXp, setStudentXp] = useState<number>(285);
-  const [streakDays, setStreakDays] = useState<number>(7);
+  const [studentXp, setStudentXp] = useState<number>(0);
+  const [streakDays] = useState<number>(1);
   const [weeklyGoalLessons, setWeeklyGoalLessons] = useState<number>(5);
-  const [lightningLessons, setLightningLessons] = useState<LightningLesson[]>(
-    INITIAL_LIGHTNING_LESSONS
-  );
-  const [registeredLightningIds, setRegisteredLightningIds] = useState<
-    string[]
-  >(["ll-1"]);
-  const [coachingBookings, setCoachingBookings] = useState<CoachingBooking[]>(
-    INITIAL_COACHING_BOOKINGS
-  );
-  const [payouts, setPayouts] = useState<PayoutRequest[]>(INITIAL_PAYOUTS);
-  const [notifications, setNotifications] = useState<AppNotification[]>(
-    INITIAL_NOTIFICATIONS
-  );
-  const [liveSessions, setLiveSessions] =
-    useState<LiveSession[]>(INITIAL_LIVE_SESSIONS);
-  const [pendingTeachers, setPendingTeachers] = useState<User[]>(
-    INITIAL_PENDING_TEACHERS
-  );
-  const [transactions, setTransactions] =
-    useState<Transaction[]>(INITIAL_TRANSACTIONS);
-  const [coupons, setCoupons] = useState<Coupon[]>(INITIAL_COUPONS);
+  const [registeredLightningIds, setRegisteredLightningIds] = useState<string[]>([]);
+  const [coachingBookings, setCoachingBookings] = useState<CoachingBooking[]>([]);
+  const [monthlyRevenueSeries, setMonthlyRevenueSeries] = useState<
+    MonthlyRevenuePoint[]
+  >([]);
+  const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  const [pendingTeachers, setPendingTeachers] = useState<User[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-
-  useEffect(() => {
-    try {
-      const raw =
-        window.localStorage.getItem(STORAGE_KEY) ||
-        window.localStorage.getItem("proflink_platform_state_v2");
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedState>;
-        if (parsed.role) setRoleState(parsed.role);
-        if (parsed.lang) setLang(parsed.lang);
-        if (parsed.currency) setCurrency(parsed.currency);
-        if (parsed.usersByRole) setUsersByRole(parsed.usersByRole);
-
-        if (parsed.courses) {
-          // Ensure newly added lessons (like quizzes) & writtenContent from INITIAL_COURSES are merged in
-          const defaultLessonsByCourseId = new Map<string, Lesson[]>();
-          const defaultWrittenByLessonId = new Map<string, Lesson>();
-          INITIAL_COURSES.forEach((ic) => {
-            ic.chapters.forEach((ch) => {
-              defaultLessonsByCourseId.set(ch.id, ch.lessons);
-              ch.lessons.forEach((les) => {
-                defaultWrittenByLessonId.set(les.id, les);
-              });
-            });
-          });
-
-          const hydratedCourses = parsed.courses.map((c) => ({
-            ...c,
-            chapters: c.chapters.map((ch) => {
-              const existingIds = new Set(ch.lessons.map((l) => l.id));
-              const defaultsForChapter =
-                defaultLessonsByCourseId.get(ch.id) || [];
-              const missingDefaultLessons = defaultsForChapter.filter(
-                (dl) => !existingIds.has(dl.id)
-              );
-              return {
-                ...ch,
-                lessons: [
-                  ...ch.lessons.map((les) => {
-                    const def = defaultWrittenByLessonId.get(les.id);
-                    return {
-                      ...les,
-                      writtenContent:
-                        les.writtenContent ?? def?.writtenContent,
-                      quizQuestions: les.quizQuestions ?? def?.quizQuestions,
-                    };
-                  }),
-                  ...missingDefaultLessons,
-                ],
-              };
-            }),
-          }));
-          setCourses(hydratedCourses);
-        }
-
-        if (parsed.enrollments) setEnrollments(parsed.enrollments);
-        if (parsed.wishlistSlugs) setWishlistSlugs(parsed.wishlistSlugs);
-        if (parsed.lessonNotes) setLessonNotes(parsed.lessonNotes);
-        if (parsed.quizScores) setQuizScores(parsed.quizScores);
-        if (typeof parsed.studentXp === "number")
-          setStudentXp(parsed.studentXp);
-        if (typeof parsed.streakDays === "number")
-          setStreakDays(parsed.streakDays);
-        if (typeof parsed.weeklyGoalLessons === "number")
-          setWeeklyGoalLessons(parsed.weeklyGoalLessons);
-        if (parsed.lightningLessons)
-          setLightningLessons(parsed.lightningLessons);
-        if (parsed.registeredLightningIds)
-          setRegisteredLightningIds(parsed.registeredLightningIds);
-        if (parsed.coachingBookings)
-          setCoachingBookings(parsed.coachingBookings);
-        if (parsed.payouts) setPayouts(parsed.payouts);
-        if (parsed.notifications) setNotifications(parsed.notifications);
-        if (parsed.liveSessions) setLiveSessions(parsed.liveSessions);
-        if (parsed.pendingTeachers) setPendingTeachers(parsed.pendingTeachers);
-        if (parsed.transactions) setTransactions(parsed.transactions);
-        if (parsed.coupons) setCoupons(parsed.coupons);
-      }
-    } catch {
-      // Ignore malformed storage
-    } finally {
-      setIsHydrated(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isHydrated) return;
-    try {
-      const snapshot: PersistedState = {
-        role,
-        lang,
-        currency,
-        usersByRole,
-        courses,
-        enrollments,
-        wishlistSlugs,
-        lessonNotes,
-        quizScores,
-        studentXp,
-        streakDays,
-        weeklyGoalLessons,
-        registeredLightningIds,
-        lightningLessons,
-        coachingBookings,
-        payouts,
-        notifications,
-        liveSessions,
-        pendingTeachers,
-        transactions,
-        coupons,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-    } catch {
-      // Storage quota full
-    }
-  }, [
-    isHydrated,
-    role,
-    lang,
-    currency,
-    usersByRole,
-    courses,
-    enrollments,
-    wishlistSlugs,
-    lessonNotes,
-    quizScores,
-    studentXp,
-    streakDays,
-    weeklyGoalLessons,
-    registeredLightningIds,
-    lightningLessons,
-    coachingBookings,
-    payouts,
-    notifications,
-    liveSessions,
-    pendingTeachers,
-    transactions,
-    coupons,
-  ]);
 
   const showToast = (
     title: string,
@@ -383,179 +231,290 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const pushNotification = (
-    notif: Omit<AppNotification, "id" | "read" | "createdAt">
-  ) => {
-    const item: AppNotification = {
-      ...notif,
-      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      read: false,
-      createdAt: lang === "FR" ? "À l'instant" : "Just now",
-    };
-    setNotifications((prev) => [item, ...prev]);
+  const syncRoleData = async (user: User) => {
+    try {
+      const [enr, wish, notes, notifs] = await Promise.all([
+        apiService.getStudentEnrollments().catch(() => []),
+        apiService.getWishlist().catch(() => []),
+        apiService.getLessonNotes().catch(() => []),
+        apiService.getNotifications().catch(() => []),
+      ]);
+      setEnrollments(enr);
+      setWishlistSlugs(wish.map((w) => w.courseSlug));
+      setLessonNotes(notes);
+      setNotifications(notifs);
+      const completedCount = enr.reduce(
+        (acc, e) => acc + e.completedLessonIds.length,
+        0
+      );
+      setStudentXp(completedCount * 50);
+
+      if (user.role === "teacher") {
+        const [tCourses, tEarnings] = await Promise.all([
+          apiService.getTeacherCourses().catch(() => []),
+          apiService.getTeacherEarnings().catch(() => null),
+        ]);
+        if (tCourses.length > 0) {
+          setCourses((prev) => {
+            const bySlug = new Map(prev.map((c) => [c.slug, c]));
+            tCourses.forEach((tc) => bySlug.set(tc.slug, tc));
+            return Array.from(bySlug.values());
+          });
+        }
+        if (tEarnings) {
+          setPayouts(tEarnings.payouts);
+          setTransactions(tEarnings.transactions);
+          setMonthlyRevenueSeries(tEarnings.monthly_revenue_series || []);
+        }
+      }
+
+      if (user.role === "admin") {
+        const [aCourses, aTeachers, aTxns, aCoupons, aPayouts] =
+          await Promise.all([
+            apiService.getAdminCourses().catch(() => []),
+            apiService.getPendingTeachers().catch(() => []),
+            apiService.getTransactions().catch(() => []),
+            apiService.getCoupons().catch(() => []),
+            apiService.getAdminPayouts().catch(() => []),
+          ]);
+        if (aCourses.length > 0) setCourses(aCourses);
+        setPendingTeachers(aTeachers);
+        setTransactions(aTxns);
+        setCoupons(aCoupons);
+        setPayouts(aPayouts);
+      }
+    } catch {
+      // ignore non-fatal background sync error
+    }
+  };
+
+  const refreshData = async () => {
+    try {
+      const [apiCats, apiCourses, apiLives, apiTeachers] = await Promise.all([
+        apiService.getCategories().catch(() => []),
+        apiService.getCourses().catch(() => []),
+        apiService.getLiveSessions().catch(() => []),
+        apiService.getPublicTeachers().catch(() => []),
+      ]);
+      setCategories(apiCats);
+      setCourses(apiCourses);
+      setLiveSessions(apiLives);
+      setTeachers(apiTeachers);
+      setBackendConnected(true);
+
+      if (getAccessToken()) {
+        try {
+          const me = await apiService.fetchMe();
+          setCurrentUser(me);
+          setRoleState(me.role);
+          const prefLang = (me as User & { preferredLanguage?: UILanguage })
+            .preferredLanguage;
+          const prefCurr = (me as User & { preferredCurrency?: Currency })
+            .preferredCurrency;
+          if (prefLang === "FR" || prefLang === "EN") setLangState(prefLang);
+          if (prefCurr === "EUR" || prefCurr === "USD" || prefCurr === "GBP") {
+            setCurrencyState(prefCurr);
+          }
+          await syncRoleData(me);
+        } catch {
+          setCurrentUser(null);
+          setRoleState("visitor");
+        }
+      }
+    } catch {
+      setBackendConnected(false);
+    } finally {
+      setIsHydrated(true);
+    }
+  };
+
+  useEffect(() => {
+    void refreshData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setLang = (nextLang: UILanguage) => {
+    setLangState(nextLang);
+    if (currentUser) {
+      void apiService
+        .updateMe({ preferred_language: nextLang })
+        .catch(() => {});
+    }
+  };
+
+  const setCurrency = (nextCurrency: Currency) => {
+    setCurrencyState(nextCurrency);
+    if (currentUser) {
+      void apiService
+        .updateMe({ preferred_currency: nextCurrency })
+        .catch(() => {});
+    }
   };
 
   const setRole = (nextRole: UserRole) => {
-    setRoleState(nextRole);
+    if (nextRole === "visitor") {
+      void logout();
+    }
   };
 
-  const currentUser: User | null =
-    role === "visitor" ? null : usersByRole[role];
-
-  const updateUserProfile = (targetRole: AccountRole, patch: Partial<User>) => {
-    setUsersByRole((prev) => {
-      const updatedUser: User = {
-        ...prev[targetRole],
-        ...patch,
-        initials:
-          patch.name
-            ?.split(" ")
-            .filter(Boolean)
-            .map((p) => p[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase() || prev[targetRole].initials,
+  const loginWithBackend = async (email: string, password: string) => {
+    try {
+      const auth = await apiService.loginWithJwt(email, password);
+      setCurrentUser(auth.user);
+      setRoleState(auth.user.role);
+      setBackendConnected(true);
+      await syncRoleData(auth.user);
+      return { ok: true, role: auth.user.role };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Échec de connexion.",
       };
-
-      if (targetRole === "teacher") {
-        setCourses((currCourses) =>
-          currCourses.map((c) =>
-            c.instructor.id === updatedUser.id
-              ? { ...c, instructor: updatedUser }
-              : c
-          )
-        );
-      }
-
-      return { ...prev, [targetRole]: updatedUser };
-    });
-
-    showToast(
-      lang === "FR"
-        ? "Profil mis à jour et sauvegardé."
-        : "Profile updated and saved."
-    );
+    }
   };
 
-  const isEnrolled = (courseSlug: string): boolean => {
-    return enrollments.some((e) => e.courseSlug === courseSlug);
+  const registerWithBackend = async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: "student" | "teacher";
+    country: string;
+    specialty?: string;
+  }) => {
+    try {
+      const auth = await apiService.registerWithJwt(payload);
+      setCurrentUser(auth.user);
+      setRoleState(auth.user.role);
+      setBackendConnected(true);
+      await syncRoleData(auth.user);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Échec d'inscription.",
+      };
+    }
   };
 
-  const isWishlisted = (courseSlug: string): boolean => {
-    return wishlistSlugs.includes(courseSlug);
+  const logout = async () => {
+    await apiService.logoutWithJwt();
+    setCurrentUser(null);
+    setRoleState("visitor");
+    setEnrollments([]);
+    setWishlistSlugs([]);
+    setLessonNotes([]);
+    setNotifications([]);
+    setPayouts([]);
+    setTransactions([]);
+    setPendingTeachers([]);
+    setCoupons([]);
+    setMonthlyRevenueSeries([]);
   };
+
+  const updateUserProfile = async (
+    _targetRole: AccountRole,
+    patch: Partial<User> | FormData
+  ) => {
+    try {
+      const updated = await apiService.updateMe(
+        patch instanceof FormData ? patch : (patch as Record<string, unknown>)
+      );
+      setCurrentUser(updated);
+      showToast(
+        lang === "FR" ? "Profil mis à jour !" : "Profile updated!",
+        "success"
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Erreur de mise à jour du profil.",
+        "error"
+      );
+    }
+  };
+
+  const isEnrolled = (courseSlug: string) =>
+    enrollments.some((e) => e.courseSlug === courseSlug);
+
+  const isWishlisted = (courseSlug: string) =>
+    wishlistSlugs.includes(courseSlug);
 
   const toggleWishlist = (courseSlug: string) => {
+    if (!currentUser) {
+      showToast(
+        lang === "FR"
+          ? "Connectez-vous pour enregistrer vos favoris."
+          : "Sign in to save favorites.",
+        "info"
+      );
+      return;
+    }
     const exists = wishlistSlugs.includes(courseSlug);
     setWishlistSlugs((prev) =>
       exists ? prev.filter((s) => s !== courseSlug) : [courseSlug, ...prev]
     );
-    showToast(
-      exists
-        ? lang === "FR"
-          ? "Cours retiré de vos favoris."
-          : "Course removed from wishlist."
-        : lang === "FR"
-        ? "Cours ajouté à vos favoris ♥"
-        : "Course saved to your wishlist ♥",
-      exists ? "info" : "success"
-    );
+    void apiService
+      .toggleWishlist(courseSlug)
+      .then(() => {
+        showToast(
+          exists
+            ? lang === "FR"
+              ? "Retiré des favoris."
+              : "Removed from wishlist."
+            : lang === "FR"
+            ? "Ajouté aux favoris !"
+            : "Added to wishlist!",
+          "info"
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur favoris",
+          "error"
+        );
+      });
   };
 
   const getCourseProgress = (courseSlug: string) => {
     const course = courses.find((c) => c.slug === courseSlug);
-    if (!course) return { completed: 0, total: 0, percent: 0 };
-    const allLessonIds = course.chapters.flatMap((ch) =>
-      ch.lessons.map((l) => l.id)
-    );
-    const total = allLessonIds.length;
-    if (total === 0) return { completed: 0, total: 0, percent: 0 };
-
-    const enrollment = enrollments.find((e) => e.courseSlug === courseSlug);
-    const completed = enrollment
-      ? enrollment.completedLessonIds.filter((id) =>
-          allLessonIds.includes(id)
-        ).length
+    const total = course
+      ? course.chapters.reduce((sum, ch) => sum + ch.lessons.length, 0)
       : 0;
-    const percent = Math.round((completed / total) * 100);
+    const enrollment = enrollments.find((e) => e.courseSlug === courseSlug);
+    const completed = enrollment ? enrollment.completedLessonIds.length : 0;
+    const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
     return { completed, total, percent };
   };
 
   const toggleLessonComplete = (courseSlug: string, lessonId: string) => {
-    const course = courses.find((c) => c.slug === courseSlug);
-    const allLessonIds = course
-      ? course.chapters.flatMap((ch) => ch.lessons.map((l) => l.id))
-      : [];
-
-    let unlockedCertificate = false;
-    let newlyCompleted = false;
-
-    setEnrollments((prev) => {
-      const exists = prev.find((e) => e.courseSlug === courseSlug);
-      if (!exists) {
-        newlyCompleted = true;
-        if (allLessonIds.length === 1) unlockedCertificate = true;
-        return [
-          ...prev,
-          {
-            courseSlug,
-            enrolledAt: new Date().toISOString().slice(0, 10),
-            completedLessonIds: [lessonId],
-            lastAccessedLessonId: lessonId,
-          },
-        ];
-      }
-      const alreadyDone = exists.completedLessonIds.includes(lessonId);
-      if (!alreadyDone) newlyCompleted = true;
-
-      const nextCompleted = alreadyDone
-        ? exists.completedLessonIds.filter((id) => id !== lessonId)
-        : [...exists.completedLessonIds, lessonId];
-
-      const completedValidCount = nextCompleted.filter((id) =>
-        allLessonIds.includes(id)
-      ).length;
-
-      if (
-        !alreadyDone &&
-        allLessonIds.length > 0 &&
-        completedValidCount === allLessonIds.length
-      ) {
-        unlockedCertificate = true;
-      }
-
-      return prev.map((e) =>
-        e.courseSlug === courseSlug
-          ? {
-              ...e,
-              completedLessonIds: nextCompleted,
-              lastAccessedLessonId: lessonId,
-            }
-          : e
-      );
-    });
-
-    if (newlyCompleted) {
-      setStudentXp((xp) => xp + 25);
-    }
-
-    if (unlockedCertificate && course) {
-      setStudentXp((xp) => xp + 100);
-      showToast(
-        lang === "FR"
-          ? "Félicitations ! Cours complété à 100 % (+100 XP) — Attestation débloquée 🎓"
-          : "Congratulations! 100% completed (+100 XP) — Certificate unlocked 🎓"
-      );
-      pushNotification({
-        targetRole: "student",
-        titleFr: "Attestation de réussite débloquée 🎓",
-        titleEn: "Certificate of Completion Unlocked 🎓",
-        bodyFr: `Vous avez terminé « ${course.title} ». Vérifiez ou partagez-la sur LinkedIn.`,
-        bodyEn: `You completed "${course.title}". Share it on LinkedIn.`,
-        href: `/student/courses/${course.slug}/learn`,
-        category: "achievement",
+    void apiService
+      .toggleLessonComplete(lessonId)
+      .then((res) => {
+        setEnrollments((prev) => {
+          const exists = prev.some((e) => e.courseSlug === courseSlug);
+          if (!exists) return [...prev, res.enrollment];
+          return prev.map((e) =>
+            e.courseSlug === courseSlug ? res.enrollment : e
+          );
+        });
+        if (res.isCompleted) {
+          setStudentXp((x) => x + 50);
+          showToast(
+            res.progressPercentage === 100
+              ? lang === "FR"
+                ? "Félicitations ! Cours terminé à 100 %, attestation débloquée !"
+                : "Congrats! 100% completed, certificate unlocked!"
+              : lang === "FR"
+              ? "Leçon marquée comme terminée (+50 XP) !"
+              : "Lesson marked complete (+50 XP)!"
+          );
+        }
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur de progression.",
+          "error"
+        );
       });
-    }
   };
 
   const submitQuizScore = (
@@ -568,26 +527,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       [lessonId]: Math.max(prev[lessonId] || 0, scorePercent),
     }));
-
     if (passed) {
-      const existing = enrollments.find((e) => e.courseSlug === courseSlug);
-      const alreadyDone = existing?.completedLessonIds.includes(lessonId);
-      if (!alreadyDone) {
-        toggleLessonComplete(courseSlug, lessonId);
-        setStudentXp((xp) => xp + 50);
-      }
-      showToast(
-        lang === "FR"
-          ? `Quiz réussi (${scorePercent}%) ! Leçon validée et +50 XP attribués.`
-          : `Quiz passed (${scorePercent}%)! Lesson completed & +50 XP earned.`
-      );
-    } else {
-      showToast(
-        lang === "FR"
-          ? `Score : ${scorePercent}% — Consultez les explications et réessayez pour atteindre 70%.`
-          : `Score: ${scorePercent}% — Review the explanations and retry to reach 70%.`,
-        "warning"
-      );
+      toggleLessonComplete(courseSlug, lessonId);
     }
   };
 
@@ -596,78 +537,75 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lessonId: string,
     content: string
   ) => {
-    const author = currentUser || usersByRole.student;
-    const newComment = apiService.buildComment({
-      lessonId,
-      author,
-      content,
-    });
-
-    setCourses((prev) =>
-      prev.map((c) => {
-        if (c.slug !== courseSlug) return c;
-        return {
-          ...c,
-          chapters: c.chapters.map((ch) => ({
-            ...ch,
-            lessons: ch.lessons.map((les) =>
-              les.id === lessonId
-                ? { ...les, comments: [newComment, ...les.comments] }
-                : les
-            ),
-          })),
-        };
+    if (!content.trim()) return;
+    void apiService
+      .addLessonComment(lessonId, content.trim())
+      .then((newComment) => {
+        setCourses((prev) =>
+          prev.map((c) => {
+            if (c.slug !== courseSlug) return c;
+            return {
+              ...c,
+              chapters: c.chapters.map((ch) => ({
+                ...ch,
+                lessons: ch.lessons.map((l) =>
+                  l.id === lessonId
+                    ? { ...l, comments: [...l.comments, newComment] }
+                    : l
+                ),
+              })),
+            };
+          })
+        );
+        showToast(lang === "FR" ? "Commentaire publié !" : "Comment posted!");
       })
-    );
-    setStudentXp((xp) => xp + 10);
-    showToast(
-      lang === "FR"
-        ? "Votre commentaire a été publié (+10 XP)."
-        : "Your comment has been posted (+10 XP)."
-    );
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur lors de la publication.",
+          "error"
+        );
+      });
   };
 
   const saveLessonNote = (
-    courseSlug: string,
+    _courseSlug: string,
     lessonId: string,
-    lessonTitle: string,
+    _lessonTitle: string,
     content: string,
     timestampSeconds?: number
   ) => {
-    const nowLabel = new Intl.DateTimeFormat(
-      lang === "FR" ? "fr-FR" : "en-US",
-      {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      }
-    ).format(new Date());
-
-    setLessonNotes((prev) => [
-      {
-        id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        courseSlug,
+    if (!content.trim()) return;
+    void apiService
+      .createLessonNote({
         lessonId,
-        lessonTitle,
-        content,
+        content: content.trim(),
         timestampSeconds,
-        updatedAt: nowLabel,
-      },
-      ...prev,
-    ]);
-
-    setStudentXp((xp) => xp + 10);
-    showToast(
-      lang === "FR"
-        ? "Note personnelle enregistrée (+10 XP)."
-        : "Personal note saved (+10 XP)."
-    );
+      })
+      .then((created) => {
+        setLessonNotes((prev) => [created, ...prev]);
+        showToast(lang === "FR" ? "Note enregistrée !" : "Note saved!");
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Impossible d'enregistrer la note.",
+          "error"
+        );
+      });
   };
 
   const deleteLessonNote = (noteId: string) => {
-    setLessonNotes((prev) => prev.filter((n) => n.id !== noteId));
-    showToast(lang === "FR" ? "Note supprimée." : "Note deleted.", "info");
+    void apiService
+      .deleteLessonNote(noteId)
+      .then(() => {
+        setLessonNotes((prev) => prev.filter((n) => n.id !== noteId));
+        showToast(lang === "FR" ? "Note supprimée." : "Note deleted.", "info");
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur de suppression.",
+          "error"
+        );
+      });
   };
 
   const addCourseReview = (
@@ -675,57 +613,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     rating: number,
     comment: string
   ) => {
-    const author = currentUser || usersByRole.student;
-    const newReview: CourseReview = {
-      id: `rev-${Date.now()}`,
-      courseSlug,
-      authorId: author.id,
-      authorName: author.name,
-      authorInitials: author.initials,
-      authorCountry: author.country,
-      rating,
-      comment,
-      createdAt: lang === "FR" ? "Aujourd'hui" : "Today",
-      verified: true,
-    };
-
-    setCourses((prev) =>
-      prev.map((c) => {
-        if (c.slug !== courseSlug) return c;
-        const existingReviews = c.reviews || [];
-        const nextCount = c.reviewsCount + 1;
-        const weightedTotal = c.rating * c.reviewsCount + rating;
-        const nextRating = Number((weightedTotal / nextCount).toFixed(2));
-        return {
-          ...c,
-          rating: nextRating,
-          reviewsCount: nextCount,
-          reviews: [newReview, ...existingReviews],
-        };
+    void apiService
+      .addCourseReview(courseSlug, rating, comment)
+      .then(async () => {
+        const refreshed = await apiService.getCourseBySlug(courseSlug);
+        setCourses((prev) =>
+          prev.map((c) => (c.slug === courseSlug ? refreshed : c))
+        );
+        showToast(lang === "FR" ? "Avis publié !" : "Review submitted!");
       })
-    );
-
-    showToast(
-      lang === "FR"
-        ? "Merci ! Votre avis vérifié a été publié."
-        : "Thank you! Your verified review has been published."
-    );
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Impossible de publier l'avis.",
+          "error"
+        );
+      });
   };
 
   const registerLightningLesson = (lessonId: string) => {
-    if (registeredLightningIds.includes(lessonId)) return;
-    setRegisteredLightningIds((prev) => [...prev, lessonId]);
-    setLightningLessons((prev) =>
-      prev.map((ll) =>
-        ll.id === lessonId
-          ? { ...ll, registeredCount: ll.registeredCount + 1 }
-          : ll
-      )
-    );
+    if (!registeredLightningIds.includes(lessonId)) {
+      setRegisteredLightningIds((prev) => [...prev, lessonId]);
+    }
     showToast(
       lang === "FR"
-        ? "Place réservée gratuitement ! Pensez à l'ajouter à votre calendrier."
-        : "Free spot reserved! Add it to your calendar."
+        ? "Inscription à la session Live confirmée !"
+        : "Registered for live session!"
     );
   };
 
@@ -738,43 +650,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     priceEur: number;
     topic: string;
   }): CoachingBooking => {
-    const student = currentUser || usersByRole.student;
     const booking: CoachingBooking = {
       id: `coach-${Date.now()}`,
       teacherId: params.teacher.id,
       teacherName: params.teacher.name,
-      studentName: student.name,
+      studentName: currentUser?.name || "Élève",
       dateLabel: params.dateLabel,
       timeSlot: params.timeSlot,
       ScheduledIso: params.scheduledIso,
       durationMinutes: params.durationMinutes,
       priceEur: params.priceEur,
       topic: params.topic,
-      meetingUrl: `https://meet.google.com/prf-1on1-${params.teacher.initials.toLowerCase()}`,
+      meetingUrl: "https://meet.google.com/proflink-coaching",
       status: "confirmed",
     };
-
     setCoachingBookings((prev) => [booking, ...prev]);
-    pushNotification({
-      targetRole: "teacher",
-      titleFr: "Nouvelle réservation Coaching 1-to-1",
-      titleEn: "New 1-on-1 Coaching Booking",
-      bodyFr: `${student.name} a réservé ${params.durationMinutes} min le ${params.dateLabel} (${params.timeSlot}).`,
-      bodyEn: `${student.name} booked ${params.durationMinutes} min on ${params.dateLabel}.`,
-      href: "/teacher/dashboard",
-      category: "enrollment",
-    });
-
     showToast(
-      lang === "FR"
-        ? `Session 1-to-1 confirmée avec ${params.teacher.name} !`
-        : `1-on-1 coaching confirmed with ${params.teacher.name}!`
+      lang === "FR" ? "Session 1-on-1 réservée !" : "1-on-1 session booked!"
     );
-
     return booking;
   };
 
-  const completeCheckout = (params: {
+  const completeCheckout = async (params: {
     course: Course;
     amountEur: number;
     amountUsd: number;
@@ -783,145 +680,158 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     companyName?: string;
     vatNumber?: string;
     hasOrderBump?: boolean;
-  }): Transaction => {
-    const buyer = currentUser || usersByRole.student;
-    const txn = apiService.buildTransaction({
-      course: params.course,
-      studentName: buyer.name,
-      studentEmail: buyer.email,
-      studentCountry: buyer.country,
-      companyName: params.companyName,
-      vatNumber: params.vatNumber,
-      hasOrderBump: params.hasOrderBump,
-      amountEur: params.amountEur,
-      amountUsd: params.amountUsd,
-      currency,
-      paymentMethod: params.paymentMethod,
-      couponCode: params.couponCode,
-    });
-
-    setTransactions((prev) => [txn, ...prev]);
-
-    setCourses((prev) =>
-      prev.map((c) =>
-        c.slug === params.course.slug
-          ? { ...c, studentsCount: c.studentsCount + 1 }
-          : c
-      )
-    );
-
-    if (params.hasOrderBump) {
-      const bumpBooking: CoachingBooking = {
-        id: `coach-bump-${Date.now()}`,
-        teacherId: params.course.instructor.id,
-        teacherName: params.course.instructor.name,
-        studentName: buyer.name,
-        dateLabel: lang === "FR" ? "Jeu. 3 déc. 2026" : "Thu, Dec 3, 2026",
-        timeSlot: "18:00 – 18:30 CET",
-        ScheduledIso: "2026-12-03T18:00:00+01:00",
-        durationMinutes: 30,
-        priceEur: 29,
-        topic: `Session 1-to-1 incluse (Order Bump) — ${params.course.title}`,
-        meetingUrl: "https://meet.google.com/prf-vip-bump",
-        status: "confirmed",
-      };
-      setCoachingBookings((prev) => [bumpBooking, ...prev]);
-    }
-
-    if (params.couponCode) {
-      setCoupons((prev) =>
-        prev.map((cpn) =>
-          cpn.code.toUpperCase() === params.couponCode?.toUpperCase()
-            ? { ...cpn, usageCount: cpn.usageCount + 1 }
-            : cpn
-        )
+  }): Promise<Transaction | null> => {
+    try {
+      const res = await apiService.checkoutAndConfirm({
+        courseSlug: params.course.slug,
+        paymentMethod: params.paymentMethod,
+        currency,
+        couponCode: params.couponCode,
+        companyName: params.companyName,
+        vatNumber: params.vatNumber,
+        hasOrderBump: params.hasOrderBump,
+      });
+      if (res.enrollment) {
+        setEnrollments((prev) => {
+          const exists = prev.some(
+            (e) => e.courseSlug === res.enrollment!.courseSlug
+          );
+          return exists ? prev : [res.enrollment!, ...prev];
+        });
+      }
+      setTransactions((prev) => [res.transaction, ...prev]);
+      showToast(
+        lang === "FR"
+          ? `Paiement confirmé (${res.transaction.reference}) ! Accès au cours débloqué.`
+          : `Payment confirmed (${res.transaction.reference})! Course unlocked.`
       );
+      return res.transaction;
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Échec du paiement.",
+        "error"
+      );
+      return null;
     }
-
-    setEnrollments((prev) => {
-      if (prev.some((e) => e.courseSlug === params.course.slug)) return prev;
-      const firstLessonId = params.course.chapters[0]?.lessons[0]?.id;
-      return [
-        {
-          courseSlug: params.course.slug,
-          enrolledAt: new Date().toISOString().slice(0, 10),
-          completedLessonIds: [],
-          lastAccessedLessonId: firstLessonId,
-        },
-        ...prev,
-      ];
-    });
-
-    setWishlistSlugs((prev) => prev.filter((s) => s !== params.course.slug));
-
-    pushNotification({
-      targetRole: "teacher",
-      titleFr: "Nouvel élève inscrit !",
-      titleEn: "New student enrolled!",
-      bodyFr: `${buyer.name} s'est inscrit à « ${params.course.title} ».`,
-      bodyEn: `${buyer.name} enrolled in "${params.course.title}".`,
-      href: "/teacher/earnings",
-      category: "payment",
-    });
-
-    pushNotification({
-      targetRole: "admin",
-      titleFr: `Paiement ${txn.reference} reçu`,
-      titleEn: `Payment ${txn.reference} received`,
-      bodyFr: `${buyer.name} (${buyer.country}) · ${params.course.title}`,
-      bodyEn: `${buyer.name} (${buyer.country}) · ${params.course.title}`,
-      href: "/admin/finance",
-      category: "payment",
-    });
-
-    if (role === "visitor") {
-      setRoleState("student");
-    }
-
-    return txn;
   };
 
-  const createOrUpdateCourse = (newCourse: Course) => {
-    setCourses((prev) => {
-      const exists = prev.some((c) => c.id === newCourse.id);
-      if (exists) {
-        return prev.map((c) => (c.id === newCourse.id ? newCourse : c));
-      }
-      return [newCourse, ...prev];
-    });
-
-    if (newCourse.liveSessions.length > 0) {
-      setLiveSessions((prev) => {
-        const existingIds = new Set(prev.map((s) => s.id));
-        const toAdd = newCourse.liveSessions.filter(
-          (s) => !existingIds.has(s.id)
-        );
-        return [...toAdd, ...prev];
-      });
+  const createOrUpdateCourse = async (
+    course: Course,
+    options?: {
+      thumbnailFile?: File | null;
+      pdfFilesByLessonId?: Record<string, File>;
     }
+  ): Promise<Course | null> => {
+    try {
+      const formData = new FormData();
+      formData.append("title", course.title);
+      formData.append("subtitle", course.subtitle || "");
+      formData.append("description", course.description || course.subtitle);
+      formData.append("category_name", course.category);
+      formData.append("level", course.level);
+      formData.append("language", course.language);
+      formData.append("format", course.format);
+      formData.append("price", String(course.priceEur));
+      formData.append("currency", "EUR");
+      formData.append("status", course.status.toUpperCase());
+      formData.append(
+        "learning_objectives",
+        JSON.stringify(course.learningObjectives || [])
+      );
+      formData.append("requirements", JSON.stringify(course.requirements || []));
+      if (options?.thumbnailFile) {
+        formData.append("thumbnail", options.thumbnailFile);
+      }
 
-    if (newCourse.status === "pending") {
-      pushNotification({
-        targetRole: "admin",
-        titleFr: "Nouveau cours soumis à validation",
-        titleEn: "New course submitted for review",
-        bodyFr: `${newCourse.instructor.name} a soumis « ${newCourse.title} ».`,
-        bodyEn: `${newCourse.instructor.name} submitted "${newCourse.title}".`,
-        href: "/admin/moderation?tab=courses",
-        category: "moderation",
+      const created = await apiService.createTeacherCourse(formData);
+
+      for (let chIdx = 0; chIdx < course.chapters.length; chIdx++) {
+        const ch = course.chapters[chIdx];
+        const createdCh = await apiService.createChapter(created.id, {
+          title: ch.title,
+          order: chIdx + 1,
+        });
+        for (let lIdx = 0; lIdx < ch.lessons.length; lIdx++) {
+          const les = ch.lessons[lIdx];
+          const lessonForm = new FormData();
+          lessonForm.append("title", les.title);
+          lessonForm.append("description", les.description || "");
+          lessonForm.append("written_content", les.writtenContent || "");
+          lessonForm.append("order", String(lIdx + 1));
+          lessonForm.append("lesson_type", les.type);
+          lessonForm.append("video_url", les.videoUrl || "");
+          if (les.bunnyVideoId) {
+            lessonForm.append("bunny_video_id", les.bunnyVideoId);
+          }
+          lessonForm.append(
+            "duration_minutes",
+            String(parseInt(les.duration, 10) || 15)
+          );
+          lessonForm.append("is_free_preview", String(!!les.isFreePreview));
+          if (les.quizQuestions && les.quizQuestions.length > 0) {
+            lessonForm.append(
+              "quiz_questions",
+              JSON.stringify(les.quizQuestions)
+            );
+          }
+          const pdfFile = options?.pdfFilesByLessonId?.[les.id];
+          if (pdfFile) {
+            lessonForm.append("pdf_file", pdfFile);
+          }
+          await apiService.createLesson(createdCh.id, lessonForm);
+        }
+      }
+
+      for (const live of course.liveSessions || []) {
+        await apiService.createLiveSession({
+          course: created.id,
+          title: live.title,
+          start_datetime: live.scheduledAt,
+          duration_minutes: live.durationMinutes || 60,
+          timezone: live.timezone || "Europe/Paris (UTC+1)",
+          meeting_url: live.meetingUrl,
+          platform: live.platform === "Google Meet" ? "GOOGLE_MEET" : "ZOOM",
+        });
+      }
+
+      const refreshed = await apiService.getTeacherCourses();
+      setCourses((prev) => {
+        const bySlug = new Map(prev.map((c) => [c.slug, c]));
+        refreshed.forEach((tc) => bySlug.set(tc.slug, tc));
+        return Array.from(bySlug.values());
       });
+      showToast(
+        course.status === "pending"
+          ? lang === "FR"
+            ? "Cours soumis à la modération Proflink !"
+            : "Course submitted for Proflink review!"
+          : lang === "FR"
+          ? "Brouillon enregistré en base de données."
+          : "Draft saved to database."
+      );
+      return created;
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Erreur de création du cours.",
+        "error"
+      );
+      return null;
     }
   };
 
   const deleteCourse = (courseId: string) => {
-    const target = courses.find((c) => c.id === courseId);
-    setCourses((prev) => prev.filter((c) => c.id !== courseId));
-    showToast(
-      lang === "FR"
-        ? `Le cours « ${target?.title || ""} » a été supprimé.`
-        : `Course "${target?.title || ""}" was deleted.`,
-      "info"
-    );
+    void apiService
+      .deleteTeacherCourse(courseId)
+      .then(() => {
+        setCourses((prev) => prev.filter((c) => c.id !== courseId));
+        showToast(lang === "FR" ? "Cours supprimé." : "Course deleted.", "info");
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur de suppression.",
+          "error"
+        );
+      });
   };
 
   const moderateTeacher = (
@@ -929,20 +839,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     status: TeacherApprovalStatus,
     reason?: string
   ) => {
-    const target = pendingTeachers.find((t) => t.id === teacherId);
-    setPendingTeachers((prev) =>
-      apiService.moderateTeacherStatus(prev, teacherId, status, reason)
-    );
-    showToast(
-      status === "approved"
-        ? lang === "FR"
-          ? `Profil de ${target?.name || "ce professeur"} approuvé !`
-          : `${target?.name || "Instructor"} approved!`
-        : lang === "FR"
-        ? `Candidature de ${target?.name || "ce professeur"} refusée.`
-        : `${target?.name || "Instructor"} rejected.`,
-      status === "approved" ? "success" : "warning"
-    );
+    void apiService
+      .moderateTeacherApi(teacherId, status, reason)
+      .then((updated) => {
+        setPendingTeachers((prev) =>
+          prev.map((t) => (t.id === teacherId ? updated : t))
+        );
+        showToast(
+          status === "approved"
+            ? lang === "FR"
+              ? "Professeur approuvé !"
+              : "Teacher approved!"
+            : lang === "FR"
+            ? "Candidature refusée."
+            : "Application rejected.",
+          status === "approved" ? "success" : "warning"
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur de modération.",
+          "error"
+        );
+      });
   };
 
   const moderateCourse = (
@@ -950,69 +869,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     status: CourseStatus,
     reason?: string
   ) => {
-    const target = courses.find((c) => c.id === courseId);
-    setCourses((prev) =>
-      apiService.moderateCourseStatus(prev, courseId, status, reason)
-    );
-
-    if (target) {
-      pushNotification({
-        targetRole: "teacher",
-        titleFr:
+    void apiService
+      .moderateCourseApi(courseId, status, reason)
+      .then((updated) => {
+        setCourses((prev) =>
+          prev.map((c) => (c.id === courseId ? updated : c))
+        );
+        showToast(
           status === "published"
-            ? "Votre cours est approuvé et publié !"
-            : "Cours refusé par la modération",
-        titleEn:
-          status === "published"
-            ? "Your course is approved & live!"
-            : "Course requires changes",
-        bodyFr:
-          status === "published"
-            ? `« ${target.title} » est désormais visible dans le Catalogue public.`
-            : `« ${target.title} » : ${reason || "Modifications demandées."}`,
-        bodyEn:
-          status === "published"
-            ? `"${target.title}" is now live in the public Catalog.`
-            : `"${target.title}": ${reason || "Changes requested."}`,
-        href:
-          status === "published"
-            ? `/courses/${target.slug}`
-            : "/teacher/courses",
-        category: "moderation",
+            ? lang === "FR"
+              ? "Cours publié dans le catalogue !"
+              : "Course published to catalog!"
+            : lang === "FR"
+            ? "Cours refusé et renvoyé au professeur."
+            : "Course rejected.",
+          status === "published" ? "success" : "warning"
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur de modération.",
+          "error"
+        );
       });
-    }
-
-    showToast(
-      status === "published"
-        ? lang === "FR"
-          ? "Cours approuvé et immédiatement publié dans le Catalogue !"
-          : "Course approved and published in the Catalog!"
-        : lang === "FR"
-        ? "Cours refusé avec motif transmis au professeur."
-        : "Course rejected and feedback sent to instructor.",
-      status === "published" ? "success" : "warning"
-    );
   };
 
-  const createCoupon = (couponData: Omit<Coupon, "id" | "usageCount">) => {
-    const newCoupon: Coupon = {
-      ...couponData,
-      id: `cpn-${Date.now()}`,
-      code: couponData.code.trim().toUpperCase(),
-      usageCount: 0,
-    };
-    setCoupons((prev) => [newCoupon, ...prev]);
-    showToast(
-      lang === "FR"
-        ? `Code promotionnel ${newCoupon.code} créé et activé !`
-        : `Promo code ${newCoupon.code} created and activated!`
-    );
+  const createCoupon = (coupon: Omit<Coupon, "id" | "usageCount">) => {
+    void apiService
+      .createAdminCoupon(coupon)
+      .then((created) => {
+        setCoupons((prev) => [created, ...prev]);
+        showToast(
+          lang === "FR"
+            ? `Code promo ${created.code} créé !`
+            : `Promo code ${created.code} created!`
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Impossible de créer le coupon.",
+          "error"
+        );
+      });
   };
 
   const toggleCouponActive = (couponId: string) => {
-    setCoupons((prev) =>
-      prev.map((c) => (c.id === couponId ? { ...c, active: !c.active } : c))
-    );
+    void apiService
+      .toggleAdminCoupon(couponId)
+      .then((updated) => {
+        setCoupons((prev) =>
+          prev.map((c) => (c.id === couponId ? updated : c))
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur mise à jour coupon.",
+          "error"
+        );
+      });
   };
 
   const requestPayout = (params: {
@@ -1020,89 +934,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     method: PayoutRequest["method"];
     destination: string;
   }) => {
-    const newPayout: PayoutRequest = {
-      id: `pay-${Date.now()}`,
-      reference: `VIR-2026-${Math.floor(4100 + Math.random() * 5000)}`,
-      amountEur: params.amountEur,
-      method: params.method,
-      destination: params.destination,
-      status: "processing",
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setPayouts((prev) => [newPayout, ...prev]);
-    showToast(
-      lang === "FR"
-        ? `Demande de virement (${newPayout.reference}) enregistrée avec succès !`
-        : `Payout request (${newPayout.reference}) submitted!`
-    );
+    void apiService
+      .requestPayout(params)
+      .then((created) => {
+        setPayouts((prev) => [created, ...prev]);
+        showToast(
+          lang === "FR"
+            ? `Demande de virement ${created.reference} enregistrée !`
+            : `Payout request ${created.reference} submitted!`
+        );
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : "Erreur demande de virement.",
+          "error"
+        );
+      });
   };
 
   const markNotificationRead = (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
+    void apiService.markNotificationReadApi(id).catch(() => {});
   };
 
   const markAllNotificationsRead = () => {
-    const target = role === "visitor" ? "student" : role;
-    setNotifications((prev) =>
-      prev.map((n) =>
-        n.targetRole === target || n.targetRole === "all"
-          ? { ...n, read: true }
-          : n
-      )
-    );
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void apiService.markAllNotificationsReadApi().catch(() => {});
   };
 
   const resetDemoData = () => {
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem("proflink_platform_state_v2");
-    } catch {
-      // ignore
-    }
-    setUsersByRole(DEMO_USERS);
-    setCourses(INITIAL_COURSES);
-    setEnrollments(INITIAL_ENROLLMENTS);
-    setWishlistSlugs(INITIAL_WISHLIST_SLUGS);
-    setLessonNotes(INITIAL_LESSON_NOTES);
-    setQuizScores({});
-    setStudentXp(285);
-    setStreakDays(7);
-    setWeeklyGoalLessons(5);
-    setLightningLessons(INITIAL_LIGHTNING_LESSONS);
-    setRegisteredLightningIds(["ll-1"]);
-    setCoachingBookings(INITIAL_COACHING_BOOKINGS);
-    setPayouts(INITIAL_PAYOUTS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setLiveSessions(INITIAL_LIVE_SESSIONS);
-    setPendingTeachers(INITIAL_PENDING_TEACHERS);
-    setTransactions(INITIAL_TRANSACTIONS);
-    setCoupons(INITIAL_COUPONS);
-    showToast(
-      lang === "FR"
-        ? "Données de démonstration réinitialisées."
-        : "Demo data reset to defaults.",
-      "info"
-    );
+    void refreshData();
+  };
+
+  const usersByRole: Record<AccountRole, User> = {
+    student: currentUser?.role === "student" ? currentUser : EMPTY_USER,
+    teacher: currentUser?.role === "teacher" ? currentUser : EMPTY_USER,
+    admin: currentUser?.role === "admin" ? currentUser : EMPTY_USER,
   };
 
   return (
     <AppContext.Provider
       value={{
         isHydrated,
+        backendConnected,
         role,
         setRole,
         usersByRole,
         currentUser,
+        loginWithBackend,
+        registerWithBackend,
+        logout,
+        refreshData,
         updateUserProfile,
         lang,
         setLang,
         currency,
         setCurrency,
+        categories,
+        teachers,
         courses,
-        learningPaths: INITIAL_LEARNING_PATHS,
-        lightningLessons,
+        learningPaths: [],
+        lightningLessons: [],
         registeredLightningIds,
         coachingBookings,
         enrollments,
@@ -1113,6 +1007,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         streakDays,
         weeklyGoalLessons,
         setWeeklyGoalLessons,
+        monthlyRevenueSeries,
         payouts,
         notifications,
         liveSessions,

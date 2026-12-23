@@ -2,7 +2,7 @@
 
 import { useState, FormEvent } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,7 +22,7 @@ import { CurrencyLanguageSelector } from "@/components/ui/CurrencyLanguageSelect
 import { CourseThumbnail } from "@/components/courses/CourseThumbnail";
 import { InvoiceModal } from "@/components/billing/InvoiceModal";
 import { useApp } from "@/context/AppContext";
-import { verifyCouponCode } from "@/services/api";
+import { apiService, verifyCouponCode } from "@/services/api";
 import {
   convertFromEur,
   formatAmount,
@@ -34,8 +34,16 @@ const ORDER_BUMP_EUR = 29;
 
 export default function CheckoutPage() {
   const params = useParams<{ slug: string }>();
-  const { courses, coupons, currency, lang, completeCheckout, showToast } =
-    useApp();
+  const router = useRouter();
+  const {
+    courses,
+    coupons,
+    currentUser,
+    currency,
+    lang,
+    completeCheckout,
+    showToast,
+  } = useApp();
 
   const course = courses.find((c) => c.slug === params.slug);
 
@@ -110,25 +118,41 @@ export default function CheckoutPage() {
     (couponEval.finalAmount + bumpDisplay).toFixed(2)
   );
 
-  const handleApplyPromo = (codeOverride?: string) => {
+  const handleApplyPromo = async (codeOverride?: string) => {
     const codeToTest = codeOverride ?? promoInput;
     if (codeOverride) setPromoInput(codeOverride);
 
-    const res = verifyCouponCode(coupons, codeToTest, baseAmount);
-    if (res.valid) {
-      setAppliedPromoCode(codeToTest.trim().toUpperCase());
-      setPromoFeedback({
-        valid: true,
-        message: lang === "FR" ? res.messageFr : res.messageEn,
-      });
-      showToast(lang === "FR" ? res.messageFr : res.messageEn, "success");
-    } else {
+    try {
+      const res = await apiService.validateCoupon(
+        codeToTest,
+        course.slug,
+        baseAmount
+      );
+      if (res.valid) {
+        setAppliedPromoCode(codeToTest.trim().toUpperCase());
+        setPromoFeedback({
+          valid: true,
+          message: lang === "FR" ? res.messageFr : res.messageEn,
+        });
+        showToast(lang === "FR" ? res.messageFr : res.messageEn, "success");
+      } else {
+        setAppliedPromoCode(undefined);
+        setPromoFeedback({
+          valid: false,
+          message: lang === "FR" ? res.messageFr : res.messageEn,
+        });
+        showToast(lang === "FR" ? res.messageFr : res.messageEn, "error");
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : lang === "FR"
+          ? "Code promotionnel invalide."
+          : "Invalid promo code.";
       setAppliedPromoCode(undefined);
-      setPromoFeedback({
-        valid: false,
-        message: lang === "FR" ? res.messageFr : res.messageEn,
-      });
-      showToast(lang === "FR" ? res.messageFr : res.messageEn, "error");
+      setPromoFeedback({ valid: false, message: msg });
+      showToast(msg, "error");
     }
   };
 
@@ -171,11 +195,22 @@ export default function CheckoutPage() {
     return true;
   };
 
-  const handleConfirmPayment = (
+  const handleConfirmPayment = async (
     e: FormEvent,
     overrideMethod?: PaymentMethod
   ) => {
     e.preventDefault();
+    if (!currentUser) {
+      showToast(
+        lang === "FR"
+          ? "Veuillez vous connecter pour finaliser votre inscription."
+          : "Please sign in to complete your enrollment.",
+        "info"
+      );
+      router.push(`/login?next=${encodeURIComponent(`/checkout/${course.slug}`)}`);
+      return;
+    }
+
     const selectedMethod: PaymentMethod =
       overrideMethod ||
       (paymentGateway === "paypal" ? "paypal" : stripeSubMethod);
@@ -200,20 +235,20 @@ export default function CheckoutPage() {
       (usdEval.finalAmount + (hasOrderBump ? 32 : 0)).toFixed(2)
     );
 
-    setTimeout(() => {
-      const txn = completeCheckout({
-        course,
-        amountEur: totalEur,
-        amountUsd: totalUsd,
-        paymentMethod: selectedMethod,
-        couponCode: appliedPromoCode,
-        companyName: needCompanyInvoice ? companyName.trim() : undefined,
-        vatNumber: needCompanyInvoice ? vatNumber.trim() : undefined,
-        hasOrderBump,
-      });
+    const txn = await completeCheckout({
+      course,
+      amountEur: totalEur,
+      amountUsd: totalUsd,
+      paymentMethod: selectedMethod,
+      couponCode: appliedPromoCode,
+      companyName: needCompanyInvoice ? companyName.trim() : undefined,
+      vatNumber: needCompanyInvoice ? vatNumber.trim() : undefined,
+      hasOrderBump,
+    });
+    if (txn) {
       setCompletedTxn(txn);
-      setIsProcessing(false);
-    }, 650);
+    }
+    setIsProcessing(false);
   };
 
   if (completedTxn) {

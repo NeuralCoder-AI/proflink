@@ -25,7 +25,7 @@ import { CourseThumbnail } from "@/components/courses/CourseThumbnail";
 import { RichLessonArticle } from "@/components/courses/RichLessonArticle";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useApp } from "@/context/AppContext";
-import { CATEGORIES } from "@/lib/mock-data";
+import { apiService } from "@/services/api";
 import {
   Chapter,
   Course,
@@ -55,7 +55,7 @@ const GRADIENT_PRESETS = [
 function CourseBuilderContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { usersByRole, courses, createOrUpdateCourse, showToast, lang } =
+  const { usersByRole, courses, categories: CATEGORIES, createOrUpdateCourse, showToast, lang } =
     useApp();
 
   const teacher = usersByRole.teacher;
@@ -380,6 +380,79 @@ Rédigez ici le cours écrit complet accompagnant votre vidéo, votre support PD
         : "Course saved as draft."
     );
     router.push("/teacher/courses");
+  };
+
+  const [uploadingLessonId, setUploadingLessonId] = useState<string | null>(null);
+
+  const handleBunnyDirectUpload = async (
+    chapterId: string,
+    lessonId: string,
+    lessonTitle: string,
+    file: File
+  ) => {
+    setUploadingLessonId(lessonId);
+    try {
+      const init = await apiService.initBunnyVideoUpload(
+        lessonTitle || file.name
+      );
+      const createRes = await fetch(init.tusEndpoint, {
+        method: "POST",
+        headers: {
+          "Tus-Resumable": "1.0.0",
+          "Upload-Length": String(file.size),
+          AuthorizationSignature: init.authorizationSignature,
+          AuthorizationExpire: String(init.expirationTime),
+          VideoId: init.videoId,
+          LibraryId: init.libraryId,
+          "Upload-Metadata": `filename ${btoa(
+            unescape(encodeURIComponent(file.name))
+          )},filetype ${btoa(file.type || "video/mp4")}`,
+        },
+      });
+      if (!createRes.ok) {
+        throw new Error(`Bunny TUS init failed (${createRes.status})`);
+      }
+      const uploadUrl = createRes.headers.get("Location");
+      if (!uploadUrl) {
+        throw new Error("Bunny TUS Location header missing");
+      }
+      const patchRes = await fetch(uploadUrl, {
+        method: "PATCH",
+        headers: {
+          "Tus-Resumable": "1.0.0",
+          "Upload-Offset": "0",
+          "Content-Type": "application/offset+octet-stream",
+          AuthorizationSignature: init.authorizationSignature,
+          AuthorizationExpire: String(init.expirationTime),
+          VideoId: init.videoId,
+          LibraryId: init.libraryId,
+        },
+        body: file,
+      });
+      if (!patchRes.ok) {
+        throw new Error(`Bunny TUS upload failed (${patchRes.status})`);
+      }
+      updateLesson(chapterId, lessonId, {
+        bunnyVideoId: init.videoId,
+        videoUrl: `https://iframe.mediadelivery.net/embed/${init.libraryId}/${init.videoId}`,
+      });
+      showToast(
+        lang === "FR"
+          ? `Vidéo envoyée vers Bunny Stream (ID: ${init.videoId.slice(0, 8)}...) !`
+          : `Video uploaded to Bunny Stream (ID: ${init.videoId.slice(0, 8)}...)!`
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : lang === "FR"
+          ? "Échec de l'upload vidéo Bunny Stream."
+          : "Bunny Stream video upload failed.",
+        "error"
+      );
+    } finally {
+      setUploadingLessonId(null);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -910,23 +983,70 @@ Rédigez ici le cours écrit complet accompagnant votre vidéo, votre support PD
                       )}
 
                       {lesson.type === "video" && (
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-secondary mb-1">
-                            {lang === "FR"
-                              ? "URL de la vidéo (MP4 / Streaming CDN / Vimeo)"
-                              : "Video URL (MP4 / CDN / Vimeo)"}
-                          </label>
-                          <input
-                            type="url"
-                            value={lesson.videoUrl || ""}
-                            onChange={(e) =>
-                              updateLesson(chapter.id, lesson.id, {
-                                videoUrl: e.target.value,
-                              })
-                            }
-                            placeholder="https://cdn.proflink.io/videos/module-1.mp4"
-                            className="w-full rounded-lg border border-border-soft px-3 py-2 text-xs font-mono text-navy focus:border-electric focus:outline-none"
-                          />
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-electric/40 bg-electric-soft/30 px-3.5 py-2.5">
+                            <div className="text-xs">
+                              <p className="font-bold text-navy">
+                                {lang === "FR"
+                                  ? "Upload vidéo direct sécurisé (Bunny Stream)"
+                                  : "Direct Secure Video Upload (Bunny Stream)"}
+                              </p>
+                              <p className="text-[11px] text-slate-secondary">
+                                {lesson.bunnyVideoId
+                                  ? `Bunny Video ID : ${lesson.bunnyVideoId}`
+                                  : lang === "FR"
+                                  ? "MP4 / MOV / WebM — encodage adaptatif HD automatique"
+                                  : "MP4 / MOV / WebM — automatic adaptive HD encoding"}
+                              </p>
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 rounded-lg bg-electric px-3 py-1.5 text-xs font-bold text-white hover:bg-electric-hover transition cursor-pointer">
+                              <span>
+                                {uploadingLessonId === lesson.id
+                                  ? lang === "FR"
+                                    ? "Envoi TUS..."
+                                    : "Uploading..."
+                                  : lang === "FR"
+                                  ? "Choisir une vidéo"
+                                  : "Upload video"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="video/*"
+                                disabled={uploadingLessonId === lesson.id}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    void handleBunnyDirectUpload(
+                                      chapter.id,
+                                      lesson.id,
+                                      lesson.title,
+                                      f
+                                    );
+                                  }
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-secondary mb-1">
+                              {lang === "FR"
+                                ? "Ou URL de la vidéo (Bunny Embed / MP4 / YouTube)"
+                                : "Or Video URL (Bunny Embed / MP4 / YouTube)"}
+                            </label>
+                            <input
+                              type="url"
+                              value={lesson.videoUrl || ""}
+                              onChange={(e) =>
+                                updateLesson(chapter.id, lesson.id, {
+                                  videoUrl: e.target.value,
+                                })
+                              }
+                              placeholder="https://iframe.mediadelivery.net/embed/..."
+                              className="w-full rounded-lg border border-border-soft px-3 py-2 text-xs font-mono text-navy focus:border-electric focus:outline-none"
+                            />
+                          </div>
                         </div>
                       )}
 

@@ -5,10 +5,9 @@ import { ShieldCheck, CreditCard } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { CurrencyLanguageSelector } from "@/components/ui/CurrencyLanguageSelector";
 import { useApp } from "@/context/AppContext";
-import { CATEGORIES } from "@/lib/mock-data";
 
 export function Footer() {
-  const { lang } = useApp();
+  const { lang, categories: CATEGORIES } = useApp();
 
   return (
     <footer className="border-t border-border-soft bg-surface-secondary text-navy print:hidden">
@@ -80,11 +79,21 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/terms" className="hover:text-electric transition">
+                  {lang === "FR" ? "CGV & Conditions" : "Terms of Service"}
+                </Link>
+              </li>
+              <li>
+                <Link href="/privacy" className="hover:text-electric transition">
+                  {lang === "FR" ? "Confidentialité (RGPD)" : "Privacy Policy"}
+                </Link>
+              </li>
+              <li>
                 <Link
-                  href="/teachers/usr-teacher-1"
+                  href="/refund-policy"
                   className="hover:text-electric transition"
                 >
-                  {lang === "FR" ? "Nos Professeurs" : "Featured Instructors"}
+                  {lang === "FR" ? "Remboursements" : "Refund Policy"}
                 </Link>
               </li>
             </ul>

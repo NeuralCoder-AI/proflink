@@ -17,7 +17,7 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useApp } from "@/context/AppContext";
 
 function RegisterFormContent() {
-  const { setRole, updateUserProfile, lang, showToast } = useApp();
+  const { registerWithBackend, lang, showToast } = useApp();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -29,6 +29,8 @@ function RegisterFormContent() {
   const [country, setCountry] = useState("France");
   const [specialty, setSpecialty] = useState("");
   const [password, setPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (searchParams.get("role") === "teacher") {
@@ -36,24 +38,43 @@ function RegisterFormContent() {
     }
   }, [searchParams]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (fullName.trim()) {
-      updateUserProfile(selectedRole, {
-        name: fullName.trim(),
-        email: email.trim(),
-        country,
-        ...(selectedRole === "teacher" && specialty.trim()
-          ? { title: specialty.trim() }
-          : {}),
-      });
+    setErrorMsg(null);
+    if (password.length < 8) {
+      setErrorMsg(
+        lang === "FR"
+          ? "Le mot de passe doit contenir au moins 8 caractères."
+          : "Password must be at least 8 characters."
+      );
+      return;
     }
-    setRole(selectedRole);
+    setIsSubmitting(true);
+    const result = await registerWithBackend({
+      name: fullName.trim(),
+      email: email.trim(),
+      password,
+      role: selectedRole,
+      country,
+      specialty: specialty.trim(),
+    });
+    setIsSubmitting(false);
+
+    if (!result.ok) {
+      setErrorMsg(
+        result.error ||
+          (lang === "FR"
+            ? "Impossible de créer le compte. Vérifiez les champs."
+            : "Could not create account. Please verify your inputs.")
+      );
+      return;
+    }
+
     showToast(
       selectedRole === "teacher"
         ? lang === "FR"
-          ? "Bienvenue dans votre Studio Professeur Proflink !"
-          : "Welcome to your Proflink Teacher Studio!"
+          ? "Compte Professeur créé ! Votre profil est soumis à validation."
+          : "Teacher account created! Your profile is pending review."
         : lang === "FR"
         ? "Compte Élève créé avec succès !"
         : "Student account created!"
@@ -136,6 +157,11 @@ function RegisterFormContent() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {errorMsg && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+              {errorMsg}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-navy mb-1.5">
               {lang === "FR" ? "Nom complet" : "Full Name"}

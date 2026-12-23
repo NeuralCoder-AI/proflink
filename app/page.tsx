@@ -24,7 +24,6 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { CourseCard } from "@/components/courses/CourseCard";
 import { useApp } from "@/context/AppContext";
-import { CATEGORIES } from "@/lib/mock-data";
 
 const ICON_MAP = {
   Code2,
@@ -35,8 +34,17 @@ const ICON_MAP = {
   Megaphone,
 } as const;
 
+const CATEGORY_BG_MAP: Record<string, string> = {
+  "dev-ia": "/images/courses/dev-fullstack.jpg",
+  "design-ui-ux": "/images/courses/design-systems.jpg",
+  "data-cloud": "/images/courses/ai-rag.jpg",
+  "langues-comm": "/images/courses/business-english.jpg",
+  "business-finance": "/images/courses/finance-saas.jpg",
+  "marketing-digital": "/images/courses/business-english.jpg",
+};
+
 export default function HomePage() {
-  const { courses, lang } = useApp();
+  const { courses, categories: CATEGORIES, lang } = useApp();
   const [featuredTab, setFeaturedTab] = useState<
     "all" | "live" | "video" | "free"
   >("all");
@@ -162,41 +170,50 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  {/* Mock Video Preview Card */}
-                  <div className="mt-4 rounded-xl bg-gradient-to-br from-navy via-[#0E2663] to-electric p-6 text-white relative overflow-hidden">
-                    <div className="flex items-start justify-between gap-4">
+                  {/* Editorial Photo Video Preview Card */}
+                  <div className="mt-4 rounded-xl bg-navy text-white relative overflow-hidden min-h-[215px] flex flex-col justify-between p-6">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/images/hero-learning.jpg"
+                      alt="Session Live Internationale Proflink"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-navy/95 via-navy/60 to-navy/30" />
+
+                    <div className="relative flex items-start justify-between gap-4">
                       <div>
-                        <p className="text-xs uppercase tracking-wider text-white/75 font-semibold">
+                        <p className="text-xs uppercase tracking-wider text-amber font-bold">
                           Full-Stack & Architecture
                         </p>
-                        <h3 className="mt-1 text-lg font-bold leading-snug">
+                        <h3 className="mt-1 text-lg font-bold leading-snug drop-shadow-xs">
                           Next.js App Router & Django REST en Production
                         </h3>
                       </div>
                       <Link
-                        href="/courses/architecture-nextjs-django-fullstack"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber text-navy shadow-md hover:scale-105 transition"
+                        href="/courses/architecture-fullstack-nextjs-django-production"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber text-navy shadow-lg ring-4 ring-white/20 hover:scale-105 transition"
                         aria-label="Voir l'aperçu du cours"
                       >
                         <Play className="h-5 w-5 fill-navy ml-0.5" />
                       </Link>
                     </div>
 
-                    <div className="mt-6 flex items-center justify-between pt-4 border-t border-white/15">
+                    <div className="relative mt-6 flex items-center justify-between pt-4 border-t border-white/20">
                       <div className="flex items-center gap-2.5">
-                        <div className="h-9 w-9 rounded-full bg-white text-navy font-bold text-xs flex items-center justify-center">
-                          MM
-                        </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/images/teachers/marc-mercier.jpg"
+                          alt="Marc Mercier"
+                          className="h-9 w-9 rounded-full object-cover ring-2 ring-white/40"
+                        />
                         <div>
-                          <p className="text-xs font-bold">
-                            Dr. Marc-Antoine Mercier
-                          </p>
-                          <p className="text-[11px] text-white/75">
-                            Genève, Suisse · 4.9 ★
+                          <p className="text-xs font-bold">Marc Mercier</p>
+                          <p className="text-[11px] text-white/80">
+                            Paris, France · 4.9 ★
                           </p>
                         </div>
                       </div>
-                      <span className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">
+                      <span className="rounded-lg bg-navy/70 backdrop-blur-md border border-white/20 px-2.5 py-1 text-xs font-semibold">
                         64 {lang === "FR" ? "connectés" : "live"}
                       </span>
                     </div>
@@ -269,27 +286,39 @@ export default function HomePage() {
               {CATEGORIES.map((cat) => {
                 const Icon =
                   ICON_MAP[cat.iconName as keyof typeof ICON_MAP] || Code2;
+                const bgImg =
+                  CATEGORY_BG_MAP[cat.id] || "/images/courses/dev-fullstack.jpg";
                 return (
                   <Link
                     key={cat.id}
                     href={`/courses?category=${encodeURIComponent(cat.id)}`}
-                    className="group flex items-start gap-4 rounded-xl border border-border-soft bg-white p-5 shadow-2xs hover:border-electric hover:shadow-md transition"
+                    className="group relative flex items-end overflow-hidden rounded-2xl border border-border-soft bg-navy min-h-[156px] p-5 text-white shadow-sm hover:shadow-lg hover:border-electric transition"
                   >
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-secondary text-electric group-hover:bg-electric group-hover:text-white transition">
-                      <Icon className="h-6 w-6" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-base font-bold text-navy group-hover:text-electric transition">
-                          {lang === "FR" ? cat.nameFr : cat.nameEn}
-                        </h3>
-                        <span className="rounded-full bg-surface-secondary px-2.5 py-0.5 text-xs font-semibold text-slate-secondary">
-                          {cat.coursesCount}
-                        </span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={bgImg}
+                      alt={lang === "FR" ? cat.nameFr : cat.nameEn}
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-navy/95 via-navy/65 to-navy/35" />
+
+                    <div className="relative flex items-start gap-3.5 w-full">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-md border border-white/25 text-amber group-hover:bg-electric group-hover:text-white group-hover:border-electric transition">
+                        <Icon className="h-5 w-5" />
                       </div>
-                      <p className="mt-1 text-xs text-slate-secondary leading-relaxed">
-                        {lang === "FR" ? cat.descriptionFr : cat.descriptionEn}
-                      </p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-base font-bold text-white group-hover:text-amber transition">
+                            {lang === "FR" ? cat.nameFr : cat.nameEn}
+                          </h3>
+                          <span className="rounded-full bg-white/15 backdrop-blur-md px-2.5 py-0.5 text-xs font-bold text-white">
+                            {cat.coursesCount}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-200 leading-relaxed line-clamp-2">
+                          {lang === "FR" ? cat.descriptionFr : cat.descriptionEn}
+                        </p>
+                      </div>
                     </div>
                   </Link>
                 );
@@ -532,7 +561,13 @@ export default function HomePage() {
         <section className="pb-20 bg-white">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="rounded-2xl bg-navy px-6 py-12 sm:px-12 sm:py-14 text-white flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8 relative overflow-hidden">
-              <div className="pointer-events-none absolute -right-12 -top-12 h-64 w-64 rounded-full bg-electric/25 blur-3xl" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/courses/business-english.jpg"
+                alt="Professeurs internationaux Proflink"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-navy/95 via-navy/85 to-navy/65" />
               <div className="space-y-4 max-w-2xl relative">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber px-3 py-1 text-xs font-bold text-navy">
                   <Sparkles className="h-3.5 w-3.5" />

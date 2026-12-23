@@ -19,7 +19,6 @@ import {
   formatFromEur,
   getCurrencySymbol,
 } from "@/lib/format";
-import { MONTHLY_REVENUE_SERIES } from "@/lib/mock-data";
 import { PayoutRequest } from "@/types";
 
 export default function TeacherEarningsPage() {
@@ -27,6 +26,7 @@ export default function TeacherEarningsPage() {
     usersByRole,
     transactions,
     payouts,
+    monthlyRevenueSeries,
     requestPayout,
     currency,
     lang,
@@ -34,16 +34,30 @@ export default function TeacherEarningsPage() {
   } = useApp();
 
   const teacher = usersByRole.teacher;
+  const MONTHLY_REVENUE_SERIES =
+    monthlyRevenueSeries.length > 0
+      ? monthlyRevenueSeries.map((pt) => ({
+          monthFr: pt.month,
+          monthEn: pt.month,
+          videoEur: pt.netEur,
+          liveEur: Math.max(0, Number((pt.grossEur - pt.netEur).toFixed(2))),
+          sales: transactions.length,
+        }))
+      : [
+          {
+            monthFr: "Actuel",
+            monthEn: "Current",
+            videoEur: 0,
+            liveEur: 0,
+            sales: 0,
+          },
+        ];
 
-  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(
-    MONTHLY_REVENUE_SERIES.length - 1
-  );
+  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(0);
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
   const [payoutMethod, setPayoutMethod] =
     useState<PayoutRequest["method"]>("Stripe Connect");
-  const [destination, setDestination] = useState(
-    "CH93 0076 2011 6238 4812 7 (UBS Genève)"
-  );
+  const [destination, setDestination] = useState("");
   const [withdrawEurInput, setWithdrawEurInput] = useState("");
 
   const teacherTxns = transactions.filter(
@@ -53,13 +67,9 @@ export default function TeacherEarningsPage() {
   );
 
   const cumulativeNetEur = Number(
-    (
-      12840 +
-      teacherTxns.reduce(
-        (sum, t) => sum + (t.amountEur - t.commissionEur),
-        0
-      )
-    ).toFixed(2)
+    teacherTxns
+      .reduce((sum, t) => sum + (t.amountEur - t.commissionEur), 0)
+      .toFixed(2)
   );
   const cumulativeCommissionEur = Number(
     (

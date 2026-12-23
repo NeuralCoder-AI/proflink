@@ -527,14 +527,28 @@ export default function CourseLearnPlayerPage() {
             ) : activeLesson.videoUrl ? (
               <div>
                 <div className="aspect-video bg-navy">
-                  <video
-                    ref={videoRef}
-                    key={activeLesson.id}
-                    controls
-                    className="h-full w-full object-cover"
-                  >
-                    <source src={activeLesson.videoUrl} type="video/mp4" />
-                  </video>
+                  {activeLesson.videoUrl.includes("iframe.mediadelivery.net") ||
+                  activeLesson.videoUrl.includes("youtube.com/embed") ||
+                  activeLesson.videoUrl.includes("player.vimeo.com") ? (
+                    <iframe
+                      key={activeLesson.id}
+                      src={activeLesson.videoUrl}
+                      title={activeLesson.title}
+                      loading="lazy"
+                      allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      className="h-full w-full border-0"
+                    />
+                  ) : (
+                    <video
+                      ref={videoRef}
+                      key={activeLesson.id}
+                      controls
+                      className="h-full w-full object-cover"
+                    >
+                      <source src={activeLesson.videoUrl} type="video/mp4" />
+                    </video>
+                  )}
                 </div>
 
                 {/* Pro E-Learning Video Toolbar */}

@@ -8,7 +8,6 @@ import { Footer } from "@/components/layout/Footer";
 import { CourseCard } from "@/components/courses/CourseCard";
 import { CourseCardSkeleton } from "@/components/ui/Skeleton";
 import { useApp } from "@/context/AppContext";
-import { CATEGORIES } from "@/lib/mock-data";
 import { filterCourses } from "@/services/api";
 import {
   CourseFilters,
@@ -18,7 +17,7 @@ import {
 } from "@/types";
 
 function CatalogContent() {
-  const { courses, lang, isHydrated } = useApp();
+  const { courses, categories: CATEGORIES, lang, isHydrated } = useApp();
   const searchParams = useSearchParams();
 
   const [query, setQuery] = useState(searchParams.get("q") || "");

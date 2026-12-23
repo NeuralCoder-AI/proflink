@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpen,
@@ -39,24 +39,53 @@ export function DashboardShell({
   children,
 }: DashboardShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const {
-    role,
-    setRole,
-    usersByRole,
+    isHydrated,
+    currentUser,
+    logout,
     lang,
     wishlistSlugs,
+    enrollments,
     pendingTeachers,
     courses,
   } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
-    if (role !== space) {
-      setRole(space);
-    }
-  }, [space, role, setRole]);
+  const isAuthorized =
+    !!currentUser &&
+    (space === "student" ||
+      (space === "teacher" &&
+        (currentUser.role === "teacher" || currentUser.role === "admin")) ||
+      (space === "admin" && currentUser.role === "admin"));
 
-  const activeUser = usersByRole[space];
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (!currentUser) {
+      router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+      return;
+    }
+    if (!isAuthorized) {
+      router.replace("/forbidden");
+    }
+  }, [isHydrated, currentUser, isAuthorized, pathname, router]);
+
+  if (!isHydrated || !currentUser || !isAuthorized) {
+    return (
+      <div className="min-h-screen bg-surface-secondary flex items-center justify-center p-6">
+        <div className="rounded-2xl border border-border-soft bg-white p-8 shadow-sm text-center space-y-3 max-w-sm w-full">
+          <div className="h-8 w-8 rounded-full border-2 border-electric border-t-transparent animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-navy">
+            {lang === "FR"
+              ? "Vérification de votre session..."
+              : "Verifying your session..."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const activeUser = currentUser;
 
   const pendingModerationCount =
     pendingTeachers.filter((t) => t.teacherStatus === "pending").length +
@@ -78,7 +107,9 @@ export function DashboardShell({
         badge: wishlistSlugs.length > 0 ? wishlistSlugs.length : undefined,
       },
       {
-        href: "/student/courses/architecture-nextjs-django-fullstack/learn",
+        href: enrollments[0]?.courseSlug
+          ? `/student/courses/${enrollments[0].courseSlug}/learn`
+          : "/courses",
         labelFr: "Lecteur de cours",
         labelEn: "Course Player",
         icon: GraduationCap,
@@ -173,10 +204,13 @@ export function DashboardShell({
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col bg-navy text-white">
-      <div className="p-5 border-b border-white/10">
-        <BrandLogo href="/" size="sm" variant="pill" />
-        <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-amber uppercase">
-          {spaceLabel}
+      <div className="px-6 pt-9 pb-6 border-b border-white/10 flex flex-col items-start gap-3">
+        <BrandLogo href="/" size="md" variant="dark-surface" />
+        <div className="inline-flex items-center gap-2 pl-0.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber shadow-[0_0_8px_rgba(245,158,11,0.8)]" />
+          <span className="text-[10px] font-bold tracking-[0.2em] text-slate-300 uppercase">
+            {spaceLabel}
+          </span>
         </div>
       </div>
 
@@ -194,7 +228,7 @@ export function DashboardShell({
 
           return (
             <Link
-              key={item.href}
+              key={`${item.href}-${item.labelEn}`}
               href={item.href}
               onClick={() => setSidebarOpen(false)}
               className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
@@ -318,6 +352,16 @@ export function DashboardShell({
                 <CurrencyLanguageSelector />
               </div>
               <NotificationMenu />
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  router.push("/login");
+                }}
+                className="rounded-xl border border-border-soft bg-white px-3 py-2 text-xs font-bold text-slate-secondary hover:border-rose-300 hover:text-rose-600 transition cursor-pointer"
+              >
+                {lang === "FR" ? "Déconnexion" : "Sign out"}
+              </button>
               {actions}
             </div>
           </div>

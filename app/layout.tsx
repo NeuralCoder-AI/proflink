@@ -3,7 +3,6 @@ import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { ToastViewport } from "@/components/ui/ToastViewport";
-import { DemoRoleSwitcher } from "@/components/ui/DemoRoleSwitcher";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -14,14 +13,30 @@ const inter = Inter({
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-jakarta",
-  weight: ["600", "700", "800"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Proflink — Plateforme Internationale de Cours en Ligne & Sessions Live",
+  title: {
+    default: "Proflink — Plateforme Internationale de Cours en Ligne",
+    template: "%s | Proflink",
+  },
   description:
-    "Apprenez auprès de professeurs internationaux d'excellence en cours vidéo préenregistrés et sessions interactives en direct.",
+    "Apprenez auprès des meilleurs professeurs internationaux : cours vidéo HD, sessions Live Zoom & Google Meet, supports PDF, attestations vérifiables et paiements internationaux Stripe & PayPal.",
+  openGraph: {
+    type: "website",
+    locale: "fr_FR",
+    siteName: "Proflink",
+    title: "Proflink — Plateforme Internationale de Cours en Ligne",
+    description:
+      "Cours vidéo HD, sessions Live interactives et attestations vérifiables avec les meilleurs experts internationaux.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Proflink — International E-Learning Platform",
+    description:
+      "HD video courses, Live Zoom/Meet workshops & verifiable certificates.",
+  },
 };
 
 export default function RootLayout({
@@ -31,14 +46,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fr" className={`${inter.variable} ${plusJakarta.variable}`}>
-      <body className="min-h-screen bg-surface text-navy antialiased">
+      <body className="min-h-screen bg-white text-navy antialiased selection:bg-electric/15 selection:text-electric">
         <AppProvider>
           {children}
           <ToastViewport />
-          <DemoRoleSwitcher />
         </AppProvider>
       </body>
     </html>
   );
 }
-

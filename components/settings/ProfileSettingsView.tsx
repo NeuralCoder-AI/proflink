@@ -4,6 +4,7 @@ import { useState, useEffect, ChangeEvent, FormEvent } from "react";
 import { Camera, KeyRound, Save, Trash2, UserCheck } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { useApp } from "@/context/AppContext";
+import { apiService } from "@/services/api";
 import { AccountRole } from "@/types";
 
 interface ProfileSettingsViewProps {
@@ -21,6 +22,7 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
   const [country, setCountry] = useState(user.country);
   const [timezone, setTimezone] = useState(user.timezone);
   const [avatar, setAvatar] = useState(user.avatar || "");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [specialtiesText, setSpecialtiesText] = useState(
     (user.specialties || []).join(", ")
   );
@@ -56,6 +58,7 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
       );
       return;
     }
+    setAvatarFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -65,7 +68,7 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
     reader.readAsDataURL(file);
   };
 
-  const handleProfileSave = (e: FormEvent) => {
+  const handleProfileSave = async (e: FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) {
       showToast(
@@ -77,14 +80,28 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
       return;
     }
 
-    updateUserProfile(space, {
+    if (avatarFile) {
+      const formData = new FormData();
+      formData.append("name", name.trim());
+      formData.append("specialty", title.trim());
+      formData.append("bio", bio.trim());
+      formData.append("country", country);
+      formData.append("timezone", timezone);
+      formData.append("avatar", avatarFile);
+      if (space === "teacher") {
+        formData.append("portfolio_url", portfolioUrl.trim());
+      }
+      await updateUserProfile(space, formData);
+      setAvatarFile(null);
+      return;
+    }
+
+    await updateUserProfile(space, {
       name: name.trim(),
-      email: email.trim(),
       title: title.trim(),
       bio: bio.trim(),
       country,
       timezone,
-      avatar,
       ...(space === "teacher"
         ? {
             specialties: specialtiesText
@@ -97,7 +114,7 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
     });
   };
 
-  const handlePasswordSubmit = (e: FormEvent) => {
+  const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (newPassword.length < 8) {
       setPwdError(
@@ -115,15 +132,26 @@ export function ProfileSettingsView({ space }: ProfileSettingsViewProps) {
       );
       return;
     }
-    setPwdError("");
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    showToast(
-      lang === "FR"
-        ? "Votre mot de passe a été mis à jour avec succès."
-        : "Your password has been updated."
-    );
+    try {
+      await apiService.changePassword(currentPassword, newPassword);
+      setPwdError("");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      showToast(
+        lang === "FR"
+          ? "Votre mot de passe a été mis à jour avec succès."
+          : "Your password has been updated."
+      );
+    } catch (err) {
+      setPwdError(
+        err instanceof Error
+          ? err.message
+          : lang === "FR"
+          ? "Impossible de mettre à jour le mot de passe."
+          : "Could not update password."
+      );
+    }
   };
 
   return (

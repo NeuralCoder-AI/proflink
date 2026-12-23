@@ -23,8 +23,7 @@ export default function AdminDashboardPage() {
   const pendingCoursesList = courses.filter((c) => c.status === "pending");
 
   const completedTxns = transactions.filter((t) => t.status === "completed");
-  const totalGmvEur =
-    148200 + completedTxns.reduce((sum, t) => sum + t.amountEur, 0);
+  const totalGmvEur = completedTxns.reduce((sum, t) => sum + t.amountEur, 0);
   const totalCommissionsEur = Number((totalGmvEur * 0.15).toFixed(0));
 
   const stripeCount = completedTxns.filter(

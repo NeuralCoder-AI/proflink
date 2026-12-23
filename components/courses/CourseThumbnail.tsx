@@ -21,6 +21,38 @@ const CATEGORY_ICON_MAP = {
   "Marketing Digital": Megaphone,
 } as const;
 
+const CATEGORY_PHOTO_MAP: Record<string, string> = {
+  "Développement & IA": "/images/courses/dev-fullstack.jpg",
+  "Design & UI/UX": "/images/courses/design-systems.jpg",
+  "Data Science & Cloud": "/images/courses/ai-rag.jpg",
+  "Langues & Communication": "/images/courses/business-english.jpg",
+  "Business & Finance": "/images/courses/finance-saas.jpg",
+  "Marketing Digital": "/images/courses/business-english.jpg",
+};
+
+export function getCourseCoverImage(course: Course): string {
+  if (course.thumbnail) return course.thumbnail;
+  const slug = course.slug.toLowerCase();
+  if (slug.includes("design") || slug.includes("figma")) {
+    return "/images/courses/design-systems.jpg";
+  }
+  if (slug.includes("ia") || slug.includes("rag") || slug.includes("data")) {
+    return "/images/courses/ai-rag.jpg";
+  }
+  if (slug.includes("english") || slug.includes("langue")) {
+    return "/images/courses/business-english.jpg";
+  }
+  if (slug.includes("finance") || slug.includes("saas")) {
+    return "/images/courses/finance-saas.jpg";
+  }
+  if (slug.includes("fullstack") || slug.includes("nextjs") || slug.includes("django")) {
+    return "/images/courses/dev-fullstack.jpg";
+  }
+  return (
+    CATEGORY_PHOTO_MAP[course.category] || "/images/courses/dev-fullstack.jpg"
+  );
+}
+
 interface CourseThumbnailProps {
   course: Course;
   lang?: UILanguage;
@@ -41,102 +73,79 @@ export function CourseThumbnail({
   const isLiveOrHybrid =
     course.format === "live" || course.format === "hybrid";
 
+  const coverSrc = getCourseCoverImage(course);
+
   return (
     <div
-      className={`relative w-full overflow-hidden bg-gradient-to-br ${
-        course.thumbnailGradient || "from-navy via-[#0F2356] to-electric"
-      } ${className}`}
+      className={`relative w-full overflow-hidden bg-navy ${className}`}
     >
-      {course.thumbnail ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={course.thumbnail}
-          alt={course.title}
-          className="h-full w-full object-cover opacity-90"
-        />
-      ) : (
-        <>
-          {/* Subtle architectural dot-grid & decorative rings */}
-          <div
-            className="absolute inset-0 opacity-20"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.6) 1px, transparent 0)",
-              backgroundSize: "20px 20px",
-            }}
-          />
-          <div className="absolute -right-8 -bottom-10 h-40 w-40 rounded-full bg-electric/30 blur-2xl" />
-          <div className="absolute -left-6 -top-8 h-32 w-32 rounded-full bg-amber/20 blur-xl" />
+      {/* Full-bleed editorial background photo with subtle hover zoom */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={coverSrc}
+        alt={course.title}
+        className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+      />
 
-          <div className="relative h-full w-full flex flex-col justify-between p-4 text-white">
-            {/* Top badges */}
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide shadow-sm ${
-                  isLiveOrHybrid
-                    ? "bg-amber text-navy"
-                    : "bg-white/15 text-white backdrop-blur-md border border-white/20"
-                }`}
-              >
-                {isLiveOrHybrid ? (
-                  <Radio className="h-3 w-3 animate-pulse" />
-                ) : (
-                  <Video className="h-3 w-3" />
-                )}
-                {course.format === "live"
-                  ? "LIVE"
-                  : course.format === "hybrid"
-                  ? lang === "FR"
-                    ? "HYBRIDE · LIVE"
-                    : "HYBRID · LIVE"
-                  : lang === "FR"
-                  ? "PRÉENREGISTRÉ"
-                  : "VIDEO COURSE"}
-              </span>
+      {/* Refined dark readability gradient overlay */}
+      <div className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/40 to-navy/30" />
 
-              {course.isPopular && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber/95 px-2.5 py-1 text-[11px] font-bold text-navy shadow-sm">
-                  <Sparkles className="h-3 w-3" />
-                  {lang === "FR" ? "Populaire" : "Popular"}
-                </span>
-              )}
-            </div>
+      <div className="relative h-full w-full flex flex-col justify-between p-4 text-white">
+        {/* Top badges */}
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide shadow-sm ${
+              isLiveOrHybrid
+                ? "bg-amber text-navy"
+                : "bg-navy/70 text-white backdrop-blur-md border border-white/20"
+            }`}
+          >
+            {isLiveOrHybrid ? (
+              <Radio className="h-3 w-3 animate-pulse" />
+            ) : (
+              <Video className="h-3 w-3" />
+            )}
+            {course.format === "live"
+              ? "LIVE"
+              : course.format === "hybrid"
+              ? lang === "FR"
+                ? "HYBRIDE · LIVE"
+                : "HYBRID · LIVE"
+              : lang === "FR"
+              ? "PRÉENREGISTRÉ"
+              : "VIDEO COURSE"}
+          </span>
 
-            {/* Center visual emblem */}
-            <div className="my-auto flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/12 backdrop-blur-md border border-white/20 shadow-inner">
-                  <Icon className="h-6 w-6 text-amber" />
-                </div>
-                <div className="text-xs text-white/85 font-medium">
-                  <div className="uppercase tracking-wider text-[10px] text-white/65">
-                    {course.language}
-                  </div>
-                  <div className="font-semibold text-white line-clamp-1">
-                    {course.category}
-                  </div>
-                </div>
-              </div>
+          {course.isPopular && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber/95 px-2.5 py-1 text-[11px] font-bold text-navy shadow-sm">
+              <Sparkles className="h-3 w-3" />
+              {lang === "FR" ? "Populaire" : "Popular"}
+            </span>
+          )}
+        </div>
 
-              {showPlayOverlay && (
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber text-navy shadow-lg shadow-black/25 transition-transform group-hover:scale-105">
-                  <Play className="h-5 w-5 fill-navy ml-0.5" />
-                </div>
-              )}
-            </div>
-
-            {/* Bottom metadata strip */}
-            <div className="flex items-center justify-between text-[11px] text-white/80 border-t border-white/15 pt-2">
-              <span>{course.totalDuration}</span>
-              <span>
-                {course.chapters.reduce((acc, c) => acc + c.lessons.length, 0)}{" "}
-                {lang === "FR" ? "leçons" : "lessons"}
-              </span>
+        {/* Optional Center Play Button */}
+        {showPlayOverlay && (
+          <div className="my-auto flex justify-center">
+            <div className="flex h-13 w-13 items-center justify-center rounded-full bg-amber text-navy shadow-xl shadow-black/35 ring-4 ring-white/20 transition-transform group-hover:scale-110">
+              <Play className="h-5 w-5 fill-navy ml-0.5" />
             </div>
           </div>
-        </>
-      )}
+        )}
+
+        {/* Bottom metadata strip */}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2 border-t border-white/20 text-[11px] text-white/90 font-medium">
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Icon className="h-3.5 w-3.5 text-amber shrink-0" />
+            <span className="truncate">{course.category}</span>
+          </span>
+          <span className="shrink-0 text-white/85">
+            {course.totalDuration} ·{" "}
+            {course.chapters.reduce((acc, c) => acc + c.lessons.length, 0)}{" "}
+            {lang === "FR" ? "leçons" : "lessons"}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
-
